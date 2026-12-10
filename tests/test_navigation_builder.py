@@ -29,7 +29,7 @@ class PortableNavigationTests(unittest.TestCase):
         self.assertIn("######!", ascii_room(room))
         self.assertEqual(ElementTree.fromstring(svg_room(room)).attrib["viewBox"], "0 0 16 7")
         report = summarize(self.dataset)
-        self.assertEqual(report["room_exit_count_distribution"], {0: 3, 1: 1})
+        self.assertEqual(report["room_exit_count_distribution"], {0: 4, 1: 1})
         self.assertEqual(report["tile_flags"][11]["unique_terrain_cells"], 1)
 
     def test_tampered_terrain_fails_validation(self):

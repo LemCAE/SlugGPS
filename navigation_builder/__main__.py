@@ -5,6 +5,7 @@ import sys
 from .dataset import Dataset, json_bytes, write_file, write_json
 from .debug import ascii_room, svg_room
 from .fixtures import build_fixtures
+from .geometry import environment, extract, geometry_report, geometry_svg
 from .stats import summarize
 
 DEFAULT_DATA = Path("runtime/navigation-builder/full")
@@ -22,14 +23,16 @@ def main(argv=None):
     fixtures.add_argument("output", type=Path)
     for name, help_text in (
         ("check", "verify dataset hashes, references and terrain structure"),
+        ("geometry-stats", "report semantic features and anomalies across the dataset"),
+        ("geometry", "inspect semantic geometry and instance environment"),
         ("stats", "summarize coverage and tile distributions"),
         ("show", "inspect a room using JSON, ASCII or SVG"),
     ):
         cmd = commands.add_parser(name, help=help_text)
         cmd.add_argument("dataset", type=Path)
-        if name == "show":
+        if name in ("show", "geometry"):
             cmd.add_argument("room", help="room key: MAP_ID/REGION/ROOM")
-            cmd.add_argument("--format", choices=("json", "ascii", "svg"), default="json")
+            cmd.add_argument("--format", choices=("json", "ascii", "svg") if name == "show" else ("json", "svg"), default="json")
         if name != "check":
             cmd.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
@@ -56,15 +59,21 @@ def main(argv=None):
                 dataset.check()
                 print(f"Checked {len(dataset.rooms)} room instances.")
             else:
-                if args.command == "stats":
-                    report = summarize(dataset)
+                if args.command in ("stats", "geometry-stats"):
+                    report = (summarize(dataset) if args.command == "stats"
+                              else geometry_report(dataset))
                     if args.output:
                         write_json(args.output, report, pretty=True)
                         return
                     data = json_bytes(report) + b"\n"
                 else:
                     room = dataset.room(args.room)
-                    if args.format == "json":
+                    if args.command == "geometry":
+                        geometry = extract(room.terrain)
+                        data = (geometry_svg(room, geometry).encode() if args.format == "svg" else
+                                json_bytes({**geometry.payload(), "instance": room.instance,
+                                            "environment": environment(room)}) + b"\n")
+                    elif args.format == "json":
                         data = json_bytes(vars(room)) + b"\n"
                     else:
                         data = (ascii_room(room) + "\n" if args.format == "ascii" else svg_room(room)).encode()
