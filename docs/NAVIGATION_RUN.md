@@ -44,3 +44,11 @@ python -S -m unittest tests.test_navigation_motion tests.test_navigation_envelop
 ```
 
 四个测试通过。包络版本 1 含 323 个按姿态、朝向和相对支撑格索引的键，共 352 条下降穿越记录。每条记录指向原始轨迹、结束 tick 及段内比例，测试重算了每个交点并检验不能拼接两条轨迹的极值。这里仅枚举臀块下降时穿越的平面；合法支撑、扫掠以及接续状态由下阶段确认。
+
+## P4 双体块扫掠
+
+```sh
+python -S -m unittest tests.test_navigation_collision tests.test_navigation_envelope tests.test_navigation_motion -v
+```
+
+八个测试通过。碰撞版本 1 对近似轨迹的直线段连续扫掠两个圆盘，按原生实体方形、可定向斜坡三角形、单向板顶面及运动方向分别检查。验证覆盖静止起步支撑、tick 0 发射位移、下降着地及首次可识别的截停。单向板检测覆盖高速越过多格。相切允许，实体穿透拒绝。舌草曝光记录原始危险格，并保守纳入危险格上方两格。尚未实现斜坡终止、抓杆、抓缘、贴墙终止和受撞后续轨迹；仅验证离线模型的直线插值，未校准游戏的帧内更新或精确舌草范围。
