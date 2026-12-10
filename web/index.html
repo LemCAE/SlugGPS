@@ -22,8 +22,8 @@
   </header>
   <main>
     <aside id="sidebar" class="sidebar" aria-label="游戏状态与地图选择">
-      <section class="live">
-        <div class="section-head"><h2>当前位置</h2><span id="precision" class="precision">等待数据</span></div>
+      <div id="home-live"><section id="panel-live" class="live">
+        <div class="section-head"><h2>当前位置</h2><div class="section-actions"><span id="precision" class="precision">等待数据</span><button type="button" class="dock-panel" data-dock="live">↗</button></div></div>
         <div class="position-room"><span class="crosshair" aria-hidden="true">⊙</span><strong id="room">—</strong></div>
         <div id="coords" class="coords">X — &nbsp; Y —</div>
         <dl class="metrics">
@@ -34,9 +34,9 @@
           <div><dt>业力</dt><dd id="karma">—</dd></div>
           <div><dt>上次庇护</dt><dd id="shelter">—</dd></div>
         </dl>
-      </section>
-      <section class="browse">
-        <div class="section-head"><h2>浏览地图</h2></div>
+      </section></div>
+      <div id="home-browse"><section id="panel-browse" class="browse">
+        <div class="section-head"><h2>浏览地图</h2><button type="button" class="dock-panel" data-dock="browse">↗</button></div>
         <div class="selectors">
           <label><span class="campaign-label"><img id="campaign-icon" alt="" hidden>蛞蝓猫剧情</span><select id="campaign"></select></label>
           <label>区域<select id="region"></select></label>
@@ -46,23 +46,23 @@
           <div class="search-field"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="搜索区域或房间"></div>
           <div id="results" class="results" hidden></div>
         </form>
-      </section>
-      <section class="navigate">
-        <div class="section-head"><h2>导航</h2><button id="clear-route" class="quiet" hidden>清除</button></div>
+      </section></div>
+      <div id="home-navigate"><section id="panel-navigate" class="navigate">
+        <div class="section-head"><h2>导航</h2><div class="section-actions"><button id="clear-route" class="quiet" hidden>清除</button><button type="button" class="dock-panel" data-dock="navigate">↗</button></div></div>
         <button id="near-shelter" class="shelter-button"><span class="poi-shape shelter-shape" aria-hidden="true"></span>最近庇护所</button>
         <p id="route-note" aria-live="polite">点选地图中的房间、庇护所或业力门。</p>
-      </section>
-      <section class="options" aria-label="地图选项">
-        <label><input type="checkbox" id="spoilers"> 只显示本次探索</label>
-        <label><input type="checkbox" id="trail"> 显示移动轨迹</label>
-        <button id="access" class="quiet" hidden>设置访问令牌</button>
-      </section>
+      </section></div>
     </aside>
     <section class="viewport" aria-label="交互地图">
       <div id="map"></div>
       <div class="place" aria-live="polite">
         <div class="place-name"><span id="region-code">—</span><h1 id="region-name">地图</h1></div>
         <p><span id="region-en"></span><span id="detail-indicator"></span><span id="map-source" hidden>社区预览</span></p>
+      </div>
+      <div id="map-hud" class="map-hud" aria-label="地图 HUD" hidden>
+        <details id="hud-live" name="map-hud" hidden><summary><span aria-hidden="true">⊙</span><strong id="hud-room">等待位置</strong><span id="hud-rain" hidden></span></summary></details>
+        <details id="hud-browse" name="map-hud" hidden><summary>浏览地图</summary></details>
+        <details id="hud-navigate" name="map-hud" hidden><summary>导航<span id="hud-destination" hidden></span></summary></details>
       </div>
       <div class="map-controls" aria-label="地图工具">
         <div class="control-stack">
@@ -91,21 +91,49 @@
           <span id="legend-detail" hidden><span data-symbol="RoomExit">房间出口</span><span data-symbol="Normal">快捷管道</span><span data-symbol="CreatureHole">生物巢穴</span></span>
         </div>
         <div class="layer-control">
-          <label class="sr-only" for="layer">地图层级</label>
-          <select id="layer"><option value="all">全部层级</option><option value="0">层级 1</option><option value="1">层级 2</option><option value="2">层级 3</option></select>
+          <label class="sr-only" for="layer">地图布局与层级</label>
+          <select id="layer"><option value="all">全部层级</option><option value="flat">平铺地图</option><option value="0">层级 1</option><option value="1">层级 2</option><option value="2">层级 3</option></select>
           <details id="layer-panel">
-            <summary>图层</summary>
+            <summary>设置</summary>
             <div class="layer-panel-card">
+              <fieldset class="settings-group">
+                <legend>显示在地图 HUD</legend>
+                <div class="layer-grid">
+                  <label><input id="dock-live" type="checkbox"> 当前位置</label>
+                  <label><input id="dock-browse" type="checkbox"> 浏览地图</label>
+                  <label><input id="dock-navigate" type="checkbox"> 导航</label>
+                </div>
+              </fieldset>
+              <fieldset class="settings-group">
+                <legend>地图显示</legend>
+                <div class="layer-grid">
+                  <label><input type="checkbox" id="spoilers"> 只显示本次探索</label>
+                  <label><input type="checkbox" id="trail"> 显示移动轨迹</label>
+                </div>
+                <button id="access" class="quiet" hidden>设置访问令牌</button>
+              </fieldset>
               <label class="layer-field">细节密度<select id="detail-level"><option value="auto">随缩放自动调整</option><option value="overview">区域总览</option><option value="browse">房间浏览</option><option value="detail">房间细节</option></select></label>
               <label class="layer-field">跟随换房<select id="room-follow"><option value="pan">平移并保持缩放</option><option value="fit">适配新房间尺寸</option></select></label>
+              <fieldset class="settings-group">
+                <legend>管道标记</legend>
+                <div class="layer-grid">
+                  <label><input id="show-pipes" type="checkbox" checked> 普通快捷管道</label>
+                  <label><input id="show-exits" type="checkbox" checked> 跨房间出口</label>
+                  <label><input id="show-sealed" type="checkbox" checked> 封闭管道</label>
+                  <label><input id="show-dead" type="checkbox" checked> 死路管道</label>
+                  <label><input id="show-gate-crossings" type="checkbox" checked> 业力门跨区入口</label>
+                  <label><input id="show-transports" type="checkbox" checked> 区域交通入口</label>
+                  <label><input id="show-npc" type="checkbox" checked> NPC 通行点</label>
+                  <label><input id="show-dens" type="checkbox" checked> 生物巢穴入口</label>
+                  <label><input id="show-rifts" type="checkbox" checked> 守望者裂隙</label>
+                </div>
+              </fieldset>
               <div class="layer-grid">
                 <label><input id="poi" type="checkbox" checked> 庇护所与业力门</label>
                 <label><input id="show-tags" type="checkbox" checked> 房间标签</label>
                 <label><input id="show-geometry" type="checkbox" checked> 内部地形</label>
-                <label><input id="show-exits" type="checkbox" checked> 房间出口</label>
-                <label><input id="show-connections" type="checkbox" checked> 管道连线</label>
-                <label><input id="show-pipes" type="checkbox" checked> 内部管道</label>
-                <label><input id="show-dens" type="checkbox" checked> 生物巢穴</label>
+                <label><input id="show-connections" type="checkbox" checked> 房间连接线</label>
+                <label><input id="show-room-traces" type="checkbox"> 房间内管道路迹（虚线）</label>
                 <label><input id="show-creatures" type="checkbox" checked> 静态生物生成</label>
               </div>
               <label class="layer-field">生物类别<select id="creature-group"><option value="all">全部</option><option value="lizard">蜥蜴</option><option value="insect">虫类与蛛类</option><option value="flying">飞行生物</option><option value="aquatic">水生生物</option><option value="scavenger">拾荒者</option><option value="other">其他</option></select></label>

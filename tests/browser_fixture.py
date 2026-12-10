@@ -20,6 +20,7 @@ POSITIONS = {
     "detail": ("SU", "SU_A20", "playing"),
     "detail-neighbor": ("SU", "SU_A35", "playing"),
     "region": ("HI", "HI_B04", "playing"),
+    "industrial-route": ("HI", "HI_C04", "playing"),
     "pause": ("HI", "HI_B04", "paused"),
     "shortcut": ("HI", "HI_B04", "shortcut"),
     "unknown-room": ("HI", "HI_UNKNOWN", "playing"),
@@ -54,6 +55,10 @@ def main():
                         active = POSITIONS[stage]
                         if active:
                             packet = snapshot(provider, "browser-test", sequence, *active, sequence, False)
+                            if stage == "industrial-route":
+                                room = provider.region("downpour-white", "HI")["rooms"]["HI_C04"]
+                                packet["map_variant"] = "downpour"
+                                packet["players"][0].update(width_tiles=room["width"], height_tiles=room["height"])
                             udp.sendto(json.dumps(packet).encode(), target)
                         await asyncio.sleep(0.1)
 

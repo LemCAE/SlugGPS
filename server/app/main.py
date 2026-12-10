@@ -15,7 +15,7 @@ import sys
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 
@@ -217,6 +217,14 @@ def create_app(provider, settings=Settings()):
             raise HTTPException(404, "unknown_layer")
         return FileResponse(file, media_type="image/png",
                             headers={"Cache-Control": "private, max-age=3600"})
+
+    @app.get("/api/maps/{map_id}/regions/{code}/layers/flat.svg")
+    def flat_image(map_id: str, code: str):
+        get_region(map_id, code)
+        svg = details.flat_image(map_id, code.upper())
+        if svg is None:
+            raise HTTPException(404, "unknown_layer")
+        return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "private, max-age=3600"})
 
     @app.get("/api/route")
     def route(map_id: str, region: str, start: str, target: str, target_region: str | None = None):

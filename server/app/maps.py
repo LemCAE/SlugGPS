@@ -1,6 +1,7 @@
 from collections import deque
 from functools import lru_cache
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 import re
@@ -91,6 +92,28 @@ def position(room, x, y):
 
 def center(room):
     return position(room, room["width"] * 10, room["height"] * 10)
+
+
+def flat_layout(rooms, origins, connections):
+    if not rooms or not rooms.keys() <= origins.keys():
+        return None
+    placed = {}
+    # Keep normally connected rooms at their authored positions ahead of alternate rooms.
+    for name in sorted(rooms, key=lambda key: (not connections[key], key)):
+        room = rooms[name]
+        x, y = origins[name]
+        right, top = x + room["width"], y + room["height"]
+        for left, bottom, edge, ceiling in sorted(placed.values()):
+            if left < right and x < edge and bottom < top and y < ceiling:
+                x = edge + 5
+                right = x + room["width"]
+        placed[name] = x, y, right, top
+    left = min(box[0] for box in placed.values())
+    bottom = min(box[1] for box in placed.values())
+    for name, (x, y, _, _) in placed.items():
+        rooms[name]["flat"] = [y - bottom, x - left]
+    return [[0, 0], [max(box[3] for box in placed.values()) - bottom,
+                     max(box[2] for box in placed.values()) - left]]
 
 
 class InstalledMapProvider:
@@ -191,7 +214,7 @@ class InstalledMapProvider:
         if total_height % 3:
             raise ValueError(f"{code}: expected a three-layer atlas")
         height = total_height // 3
-        layout = {}
+        layout, dev_origins = {}, {}
         endpoint_tiles = {}
         for line in read(layout_file).splitlines():
             name, separator, raw = line.partition(":")
@@ -200,13 +223,24 @@ class InstalledMapProvider:
             if name.strip() == "Connection":
                 fields = [field.strip() for field in raw.split(",")]
                 if len(fields) >= 6 and all(re.fullmatch(r"-?\d+", f) for f in fields[2:6]):
-                    a, b, *coords = fields[:6]
-                    endpoint_tiles[a.upper(), b.upper()] = tuple(map(int, coords[:2]))
-                    endpoint_tiles[b.upper(), a.upper()] = tuple(map(int, coords[2:]))
+                    a, b, ax, ay, bx, by = fields[:6]
+                    directions = fields[6:8]
+                    for index, (source, target, x, y) in enumerate(((a, b, ax, ay), (b, a, bx, by))):
+                        direction = directions[index] if index < len(directions) else ""
+                        endpoint_tiles[source.upper(), target.upper()] = (
+                            int(x), int(y), int(direction) if direction in {"0", "1", "2", "3"} else None
+                        )
             else:
                 fields = raw.strip().split("><")
                 if len(fields) >= 5 and fields[4].strip() in {"0", "1", "2"}:
-                    layout[name.strip().upper()] = int(fields[4])
+                    name = name.strip().upper()
+                    layout[name] = int(fields[4])
+                    try:
+                        dev_x, dev_y = map(float, fields[2:4])
+                    except ValueError:
+                        continue
+                    if all(isfinite(value) for value in (dev_x, dev_y)):
+                        dev_origins[name] = (round(dev_x / 2), round(dev_y / 2))
         game_rooms = parse_world(world, map_id.split("-")[-1])
         rooms = {}
         for line in read(rect_file).splitlines():
@@ -227,26 +261,37 @@ class InstalledMapProvider:
             rooms[name] = {"id": name, "x": x, "y": y, "width": w, "height": h, "layer": depth,
                            "poi": game_rooms[name][1]}
         connections = {}
-        for source, room in rooms.items():
+
+        def endpoint(source, target):
+            tile = endpoint_tiles.get((source, target))
+            room = rooms[source]
+            if tile and 0 <= tile[0] < room["width"] and 0 <= tile[1] < room["height"]:
+                return position(room, tile[0] * 20 + 10, tile[1] * 20 + 10), tile[2]
+            return None, None
+
+        for source in rooms:
+            room = rooms[source]
             outgoing = game_rooms[source][0]
             edges = []
             for target in dict.fromkeys(outgoing):
                 if target not in rooms:
                     continue
-                endpoint = endpoint_tiles.get((source, target))
-                exit_point = None
-                if endpoint and 0 <= endpoint[0] < room["width"] and 0 <= endpoint[1] < room["height"]:
-                    exit_point = position(room, endpoint[0] * 20 + 10, endpoint[1] * 20 + 10)
+                exit_point, direction = endpoint(source, target)
+                arrival, arrival_direction = endpoint(target, source)
                 edges.append({"target": target, "exit": exit_point,
+                              "arrival": arrival, "direction": direction, "arrival_direction": arrival_direction,
                               "one_way": source not in game_rooms[target][0],
                               "availability": "unknown" if room["poi"] == "gate" or rooms[target]["poi"] == "gate" else "layout"})
             connections[source] = edges
         url = f"/api/maps/{map_id}/regions/{code}/layers"
         revision = atlas.stat().st_mtime_ns
+        flat_bounds = flat_layout(rooms, dev_origins, connections)
         return {
             "id": code, "map_id": map_id, "english": english, "name": REGION_LABELS.get(code, english),
             "bounds": [[0, 0], [height, width]], "rooms": rooms, "connections": connections,
             "layers": [{"id": i, "image": f"{url}/{i}.png?rev={revision}"} for i in range(3)],
+            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev={revision}-{layout_file.stat().st_mtime_ns}"}
+            if flat_bounds else None,
             "source": "installed_game", "version": self.version,
         }
 

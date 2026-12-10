@@ -138,6 +138,9 @@ class MapTests(unittest.TestCase):
         route = find_route(self.data, "A", "@shelter")
         self.assertEqual(route["rooms"], ["A", "B", "C"])
         self.assertEqual(route["links"][0]["exit"], [15.5, 9.5])
+        self.assertEqual(route["links"][0]["arrival"], [17.5, 23.5])
+        self.assertEqual(route["links"][0]["direction"], 0)
+        self.assertEqual(route["links"][0]["arrival_direction"], 2)
         self.assertTrue(route["links"][1]["one_way"])
         with self.assertRaisesRegex(ValueError, "no_route"):
             find_route(self.data, "C", "B")

@@ -226,6 +226,33 @@ class InstalledDetails:
         tags, spawns = world_details(world, campaign)
         return parse_world(world, campaign), tags, spawns
 
+    @lru_cache(maxsize=8)
+    def flat_image(self, map_id, code):
+        region = self.maps.region(map_id, code)
+        if not region or not region.get("flat"):
+            return None
+        height, width = region["flat"]["bounds"][1]
+        parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">']
+        for room in region["rooms"].values():
+            y, x = room["flat"]
+            w, h = room["width"], room["height"]
+            parts.append(f'<g transform="translate({x} {height - y - h})">')
+            detail = self.room_detail(map_id, code, room["id"])
+            geometry = detail.get("geometry")
+            if geometry:
+                parts.append(f'<rect width="{w}" height="{h}" fill="#233833"/>')
+                if (water := geometry["water"]) is not None:
+                    parts.append(f'<rect width="{w}" y="{h - water - 1}" height="{water + 1}" fill="#315758"/>')
+                for key, fill in (("background", "#2c4540"), ("walls", "#53706b")):
+                    if geometry[key]:
+                        parts.append(f'<path fill="{fill}" d="{geometry[key]}"/>')
+            else:
+                parts.append(f'<rect width="{w}" height="{h}" fill="#233833" stroke="#66827a" '
+                             'stroke-width="0.5" stroke-dasharray="2 2"/>')
+            parts.append('</g>')
+        parts.append('</svg>')
+        return ''.join(parts)
+
     def destination(self, dataset, links, room, kind, index, endpoint):
         if kind == "normal":
             return {"room": room["id"], "region": dataset["id"], "point": chart_tile(room, endpoint),
@@ -236,7 +263,7 @@ class InstalledDetails:
         fields = links.get(name, ([], None))[0]
         target = fields[index] if index < len(fields) else None
         if target in dataset["rooms"]:
-            reverse = next((edge["exit"] for edge in dataset["connections"][target] if edge["target"] == name), None)
+            reverse = next((edge["arrival"] for edge in dataset["connections"][name] if edge["target"] == target), None)
             paired_room = dataset["rooms"][target]
             tile = (round(reverse[1] - paired_room["x"] - .5), round(reverse[0] - paired_room["y"] - .5)) if reverse else None
             return {"room": target, "region": code, "point": reverse, "tile": tile}, kind

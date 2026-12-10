@@ -119,6 +119,23 @@ def main():
             results["exit_checks"].append({"region": region, "room": name, "tile": node["tile"],
                                            "target": node["target"]["room"],
                                            "matched": upstream_endpoint in ends})
+    data = origin["HI"]
+    hi = provider.maps.region("downpour-white", "HI")
+    endpoints = {tuple(feature["geometry"]["coordinates"][index])
+                 for feature in data["connection_features"] for index in (0, -1)}
+    results["industrial_route"] = []
+    for name, target in (("HI_C04", "HI_A21"), ("HI_A21", "HI_C04"),
+                         ("HI_A21", "HI_S02"), ("HI_S02", "HI_A21")):
+        room = hi["rooms"][name]
+        node = next(node for node in provider.room_detail("downpour-white", "HI", name)["markers"]
+                    if node["kind"] == "exit" and node["target"] and node["target"]["room"] == target)
+        edge = next(edge for edge in hi["connections"][name] if edge["target"] == target)
+        ref = upstream_origin(data, name)
+        upstream_point = tuple(round(base + tile * 20 + 10) for base, tile in zip(ref, node["tile"]))
+        results["industrial_route"].append({"room": name, "target": target, "tile": node["tile"],
+                                            "flat": [room["flat"][0] + node["tile"][1] + .5,
+                                                     room["flat"][1] + node["tile"][0] + .5],
+                                            "matched": edge["exit"] == node["point"] and upstream_point in endpoints})
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for name in ("campaigns", "original_layout"):
@@ -127,11 +144,13 @@ def main():
                   "different", len(group["different_config"]), "upstream-only", len(group["missing_native"]),
                   "den tiles matched", group["same_tile"], "different", len(group["different_tile"]))
     print("Upstream exit anchors matched", sum(item["matched"] for item in results["exit_checks"]), "/", len(results["exit_checks"]))
+    print("Industrial route anchors matched", sum(item["matched"] for item in results["industrial_route"]), "/ 4")
     if provider.maps.version == "v1.11.8":
         expected = [38, 29, 33]
         assert [group["same_config"] for group in results["campaigns"]] == expected
         assert all(group["same_tile"] == count for group, count in zip(results["campaigns"], expected))
         assert len(results["exit_checks"]) == 7 and all(item["matched"] for item in results["exit_checks"])
+        assert all(item["matched"] for item in results["industrial_route"])
 
 
 if __name__ == "__main__":

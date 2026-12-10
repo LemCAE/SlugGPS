@@ -58,6 +58,8 @@ main { min-height: 0; display: grid; grid-template-columns: clamp(260px, 22vw, 3
 .sidebar section { padding: 19px 18px; border-bottom: 1px solid var(--edge); }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 24px; margin-bottom: 10px; }
 .section-head h2 { font-size: 14px; letter-spacing: .04em; }
+.section-actions { display: flex; align-items: center; gap: 6px; }
+.dock-panel { display: grid; place-items: center; min-height: 36px; min-width: 36px; color: var(--muted); background: transparent; }
 .precision { color: var(--blue); font-size: 12px; padding: 2px 6px; border: 1px solid var(--edge); border-radius: 3px; }
 .position-room { display: flex; align-items: center; min-width: 0; gap: 10px; color: var(--green); overflow-wrap: anywhere; }
 .position-room strong { font: 700 clamp(24px, 2.3vw, 34px)/1.15 var(--mono); letter-spacing: -.06em; }
@@ -79,10 +81,9 @@ input[type="search"] { width: 100%; padding: 0 10px 0 32px; min-height: 44px; bo
 .shelter-button { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; background: color-mix(in srgb, var(--blue) 9%, var(--surface)); }
 #route-note { color: var(--muted); font-size: 12px; margin-top: 9px; }
 .quiet { border: 0; min-height: 36px; color: var(--blue); }
-.options { display: flex; gap: 4px 12px; flex-wrap: wrap; }
-.options label, .layer-control label { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; cursor: pointer; color: var(--muted); font-size: 12px; }
+.layer-control label { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; cursor: pointer; color: var(--muted); font-size: 12px; }
 .viewport { position: relative; isolation: isolate; min-height: 0; min-width: 0; overflow: hidden; background: var(--map); }
-#map { position: absolute; inset: 0; background-color: var(--map); background-image: radial-gradient(circle, var(--grid) 1px, transparent 1.4px); background-size: 22px 22px; font-family: var(--sans); }
+#map { position: absolute; inset: 0; z-index: 0; background-color: var(--map); background-image: radial-gradient(circle, var(--grid) 1px, transparent 1.4px); background-size: 22px 22px; font-family: var(--sans); }
 .leaflet-image-layer { image-rendering: pixelated; }
 :root[data-theme="light"] .leaflet-image-layer { filter: brightness(1.23) saturate(.78); }
 .place { position: absolute; top: 24px; left: 24px; z-index: 500; background: var(--ground); border-left: 3px solid var(--green); padding: 9px 15px 9px 13px; max-width: calc(100% - 125px); pointer-events: none; }
@@ -90,6 +91,23 @@ input[type="search"] { width: 100%; padding: 0 10px 0 32px; min-height: 44px; bo
 #region-code { color: var(--green); font: 700 14px var(--mono); border: 1px solid var(--edge); padding: 4px 7px; border-radius: 3px; }
 h1 { font-weight: 700; font-size: clamp(20px, 2.2vw, 31px); line-height: 1.25; }
 .place p { color: var(--muted); margin-top: 3px; font-size: 12px; }
+.map-hud { position: absolute; inset: 108px auto auto 24px; z-index: 520; display: flex; flex-wrap: wrap; gap: 4px;
+  max-width: calc(100% - 88px); pointer-events: none; }
+.map-hud details { pointer-events: auto; }
+.map-hud summary { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 9px; list-style: none;
+  border: 1px solid var(--edge); border-radius: 4px; background: var(--ground); cursor: pointer; font-size: 12px; }
+.map-hud summary::-webkit-details-marker { display: none; }
+.map-hud summary:hover, .map-hud details[open] summary { border-color: var(--green); color: var(--green); }
+.map-hud summary::after { content: ""; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1px 1px 0;
+  transform: rotate(45deg); margin: 0 0 3px 3px; }
+.map-hud details[open] summary::after { transform: rotate(225deg); margin-bottom: 0; }
+#hud-room, #hud-destination { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hud-room { max-width: min(17vw, 130px); color: var(--green); }
+#hud-destination { max-width: 90px; color: var(--amber); }
+#hud-rain { color: var(--blue); font-family: var(--mono); }
+.map-hud section { position: absolute; left: 0; top: calc(100% + 6px); width: min(295px, calc(100vw - 86px));
+  max-height: min(43dvh, 345px); overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--edge);
+  border-radius: 5px; box-shadow: 0 8px 20px #060e0c65; }
 .map-controls { position: absolute; right: 20px; top: 24px; z-index: 510; display: grid; gap: 10px; }
 .control-stack { background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; }
 .control-stack button { display: block; width: 51px; border: 0; border-radius: 0; font-size: 19px; }
@@ -142,6 +160,9 @@ h1 { font-weight: 700; font-size: clamp(20px, 2.2vw, 31px); line-height: 1.25; }
 .layer-grid label { min-height: 35px; line-height: 1.25; }
 .layer-grid input { flex-shrink: 0; }
 .layer-panel-card p { color: var(--muted); font-size: 12px; }
+.settings-group { min-width: 0; margin: 0 0 8px; padding: 0; border: 0; }
+.settings-group legend { padding: 0; font-size: 12px; color: var(--ink); font-weight: 700; letter-spacing: .02em; }
+.settings-group .layer-grid { margin: 3px 0 0; }
 
 .map-symbol { background: none; border: none; }
 .symbol-face { display: grid; place-items: center; position: relative; width: 21px; height: 21px;
@@ -172,20 +193,14 @@ h1 { font-weight: 700; font-size: clamp(20px, 2.2vw, 31px); line-height: 1.25; }
 .spawn-lineage summary { min-height: 32px; cursor: pointer; display: list-item; padding-top: 7px; }
 .spawn-lineage ol { color: var(--muted); padding-inline-start: 20px; }
 .spawn-lineage li { margin-bottom: 4px; }
-.room-vector { --contour: #799b8b; --structure: #304641; --back-wall: #243431;
-  --beam: #9c9475; --water: #21494b; --void: #182622; }
-:root[data-theme="light"] .room-vector { --contour: #496c5d; --structure: #91ada0; --back-wall: #b9cbbd;
-  --beam: #695b42; --water: #b0cece; --void: #e0e8dd; }
-.vector-background { fill: var(--void); }
-.vector-walls { fill: var(--structure); }
-.vector-backwall { fill: var(--back-wall); }
+.room-vector { --contour: #799b8b; --beam: #9c9475; }
+:root[data-theme="light"] .room-vector { --contour: #496c5d; --beam: #695b42; }
 .vector-edge { fill: none; stroke: var(--contour); stroke-width: 1px; }
 .vector-beams { fill: none; stroke: var(--beam); stroke-width: .95px; }
-.vector-water { fill: var(--water); }
 body[data-sidebar="hidden"] main, body[data-immersive="true"] main { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 body[data-sidebar="hidden"] .sidebar, body[data-immersive="true"] .sidebar { display: none; }
 body[data-immersive="true"] { grid-template-rows: minmax(0, 1fr); }
-body[data-immersive="true"] :is(.topbar, .statusbar, .place, .map-footer) { display: none; }
+body[data-immersive="true"] :is(.topbar, .statusbar, .place, .map-footer, .map-hud) { display: none; }
 body[data-immersive="true"] .map-controls > :not(.map-layout-stack), body[data-immersive="true"] #toggle-sidebar { display: none; }
 .map-poi { background: var(--ground); border: 1px solid currentColor; color: var(--blue); border-radius: 2px; box-shadow: 0 0 0 2px var(--ground); }
 .map-poi.gate { color: var(--amber); border-radius: 50%; }
@@ -203,6 +218,7 @@ dialog input { padding: 8px; min-height: 42px; }
   main { grid-template-columns: 235px minmax(0, 1fr); }
   .sidebar section { padding: 14px; }
   .place { top: 15px; left: 15px; }
+  .map-hud { left: 15px; top: 93px; }
   .map-controls { right: 12px; top: 15px; }
   .map-footer { left: 12px; right: 12px; }
   .legend, .layer-control { gap: 6px; }
@@ -221,9 +237,13 @@ dialog input { padding: 8px; min-height: 42px; }
   .statusbar { justify-content: flex-end; padding-inline: 12px; }
   .map-controls { gap: 6px; }
   .control-stack button { width: 44px; }
+  #hud-room { max-width: 30vw; }
+  #hud-rain { display: none; }
+  .map-hud section { max-height: min(37dvh, 300px); }
 }
 @media (max-height: 510px) and (orientation: landscape) {
   body { grid-template-rows: 44px 1fr 24px; }
   .map-controls { grid-auto-flow: column; align-items: start; }
   .place { top: 12px; left: 11px; }
+  .map-hud { left: 11px; top: 88px; }
 }

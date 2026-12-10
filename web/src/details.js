@@ -8,6 +8,8 @@ const NODES = {
   hive: ["蝙蝠巢", "hivetile"], waterfall: ["落水点", "waterfall"],
   garbagehole: ["垃圾虫巢", "garbagehole"], wormgrass: ["虫草", "wormgrass"]
 };
+const NODE_TOGGLES = {normal: "pipes", exit: "exits", gate_crossing: "gate-crossings", den: "dens",
+  sealed: "sealed", dead: "dead", npc: "npc", transport: "transports"};
 const ENTITY_NAMES = {
   Green: "绿蜥蜴", Pink: "粉蜥蜴", Blue: "蓝蜥蜴", Yellow: "黄蜥蜴", Cyan: "青蜥蜴",
   Red: "红蜥蜴", White: "白蜥蜴", Black: "黑蜥蜴", Scavenger: "拾荒者",
@@ -33,7 +35,7 @@ function element(tag, value, className) {
 }
 
 function localStyleOptions() {
-  const ids = ["geometry", "connections", "exits", "pipes", "dens", "creatures", "tags", "food",
+  const ids = ["geometry", "room-traces", ...Object.values(NODE_TOGGLES), "creatures", "tags", "food",
     "pearl", "unlock", "items", "other", "hide-reveals"];
   const settings = Object.fromEntries(ids.map(id => [id, document.getElementById("show-" + id).checked]));
   settings.poi = document.getElementById("poi").checked;
@@ -55,25 +57,12 @@ function roomVector(room, geometry) {
   svg.setAttribute("preserveAspectRatio", "none");
   svg.classList.add("room-vector");
   svg.dataset.room = room.id;
-  const background = document.createElementNS(SVG, "rect");
-  background.setAttribute("width", room.width);
-  background.setAttribute("height", room.height);
-  background.classList.add("vector-background");
-  svg.append(background);
-  if (geometry.water != null) {
-    const water = document.createElementNS(SVG, "rect");
-    water.setAttribute("width", room.width);
-    water.setAttribute("y", room.height - geometry.water - 1);
-    water.setAttribute("height", geometry.water + 1);
-    water.classList.add("vector-water");
-    svg.append(water);
-  }
-  for (const name of ["background", "walls", "edge", "beams"]) {
+  for (const name of ["edge", "beams"]) {
     if (!geometry[name]) continue;
     const path = document.createElementNS(SVG, "path");
     path.setAttribute("d", geometry[name]);
     path.setAttribute("vector-effect", "non-scaling-stroke");
-    path.classList.add("vector-" + (name === "background" ? "backwall" : name));
+    path.classList.add("vector-" + name);
     svg.append(path);
   }
   return svg;
@@ -177,6 +166,7 @@ export class DetailLayer {
     const distance = (room) => Math.hypot(center.lat - room.y - room.height / 2, center.lng - room.x - room.width / 2);
     rooms.sort((a, b) => distance(a) - distance(b));
     if (level !== "detail") return rooms.slice(0, 18);
+    if (this.chart.layout === "flat") return rooms.slice(0, 10);
     const selected = rooms.find(room => room.id === this.chart.focusedRoom)
       || rooms.find(room => room.id === this.chart.activeRoom) || rooms[0];
     return selected ? rooms.filter(room => room.layer === selected.layer).slice(0, 10) : [];
@@ -254,8 +244,6 @@ export class DetailLayer {
     this.clearLayers();
     const detailed = level === "detail";
     for (const [room, detail] of rooms) {
-      L.rectangle(roomBounds(room), {color: "#91a99a", opacity: .46, weight: 1,
-        dashArray: "3 4", fill: false, interactive: false}).addTo(this.lines);
       L.marker([room.y + room.height, room.x + room.width / 2], {
         pane: "room-labels", icon: mapLabel(room, detail?.tags, settings.tags), interactive: false, keyboard: false,
       }).addTo(this.labels);
@@ -275,9 +263,17 @@ export class DetailLayer {
     const traces = new Set();
     for (const node of detail.markers) {
       const exit = ["exit", "gate_crossing", "sealed"].includes(node.kind);
-      const habitat = ["hive", "waterfall", "garbagehole", "wormgrass"].includes(node.kind);
-      const enabled = exit ? settings.exits : node.kind === "den" ? settings.dens : habitat ? settings.tags : settings.pipes;
-      if (!enabled || (!detailed && !exit)) continue;
+      if (!detailed && !exit) continue;
+      if (detailed && settings["room-traces"] && node.path?.length >= 2) {
+        const key = [node.point.join("/"), node.end.join("/")].sort().join(":");
+        if (!traces.has(key)) {
+          traces.add(key);
+          L.polyline(node.path.map(point => this.chart.point(room.id, point)),
+            {color: "#8bbdb8", weight: 1.5, opacity: .62,
+              dashArray: "3 3", interactive: false}).addTo(this.lines);
+        }
+      }
+      if (!settings[NODE_TOGGLES[node.kind] ?? "tags"]) continue;
       const [typeLabel, icon] = NODES[node.kind];
       const facility = settings.poi && node.kind === "exit" && detail.anchor?.join(",") === node.point.join(",") && room.poi;
       const label = facility ? (facility === "shelter" ? "庇护所入口" : "业力门入口") : typeLabel;
@@ -302,12 +298,6 @@ export class DetailLayer {
         popup.append(element("p", "目的地受游戏状态影响"));
       }
       this.marker(room, node.point, node.kind, label, sprite, popup, node.id);
-      if (!detailed || !settings.connections || !node.path || node.path.length < 2) continue;
-      const key = [node.point.join("/"), node.end.join("/")].sort().join(":");
-      if (traces.has(key)) continue;
-      traces.add(key);
-      L.polyline(node.path, {color: exit ? "#d6b883" : "#8bbdb8", weight: 1.5, opacity: .62,
-        dashArray: "3 3", interactive: false}).addTo(this.lines);
     }
   }
 
@@ -359,7 +349,7 @@ export class DetailLayer {
   }
 
   marker(room, point, kind, title, sprite, popup, id, count) {
-    const marker = L.marker(point, {title: `${title} · ${room.id}`, alt: title,
+    const marker = L.marker(this.chart.point(room.id, point), {title: `${title} · ${room.id}`, alt: title,
       icon: mapIcon(sprite, title, "symbol-" + kind, count),
       zIndexOffset: kind === "spawn" ? 340 : 200}).addTo(this.markers);
     marker.getElement().dataset.room = room.id;

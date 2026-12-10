@@ -113,9 +113,11 @@ async (page) => {
     await tablet.locator("#layer").selectOption("1");
     await tablet.waitForFunction(() => document.querySelectorAll(".leaflet-image-layer").length === 1);
     await tablet.locator("#layer").selectOption("all");
+    await tablet.locator("#layer-panel > summary").click();
     await tablet.locator("#spoilers").check();
     await tablet.waitForFunction(() => document.querySelectorAll(".leaflet-image-layer").length === 0);
     await tablet.locator("#spoilers").uncheck();
+    await tablet.locator("#layer-panel > summary").click();
     await images(tablet);
     await tablet.locator("#theme").click();
     assert(await tablet.locator("html").getAttribute("data-theme") === "light", "Light palette switch");

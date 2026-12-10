@@ -2,6 +2,21 @@ const mediaMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const midpoint = (room) => [room.y + room.height / 2, room.x + room.width / 2];
 export const roomBounds = (room) => [[room.y, room.x], [room.y + room.height, room.x + room.width]];
 const ink = (variable) => getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
+// Atlas directions face into the pipe and use x/y. These vectors face out in Leaflet y/x.
+const OUTWARD = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+
+function connectionCurve(start, end, direction, arrivalDirection) {
+  const from = OUTWARD[direction], to = OUTWARD[arrivalDirection];
+  if (!from || !to) return [start, end];
+  const span = Math.hypot(start[0] - end[0], start[1] - end[1]) / 4;
+  const first = start.map((value, axis) => value + from[axis] * span);
+  const last = end.map((value, axis) => value + to[axis] * span);
+  return Array.from({length: 13}, (_, index) => {
+    const t = index / 12, u = 1 - t;
+    return start.map((value, axis) => u ** 3 * value + 3 * u ** 2 * t * first[axis]
+      + 3 * u * t ** 2 * last[axis] + t ** 3 * end[axis]);
+  });
+}
 
 export function mapIcon(name, title, className = "", count = null) {
   const face = document.createElement("span");
@@ -32,17 +47,15 @@ export class Chart {
     }).setView([0, 0], 0);
     this.map.on("dragstart boxzoomstart", onDrag);
     new ResizeObserver(() => this.map.invalidateSize({pan: false})).observe(this.map.getContainer());
-    this.panels = [0, 1, 2].map((depth) => {
+    [0, 1, 2, "flat"].forEach((depth, index) => {
       const pane = this.map.createPane("terrain-" + depth);
-      pane.style.zIndex = 230 + depth;
+      pane.style.zIndex = 230 + index;
       pane.style.pointerEvents = "none";
-      return pane;
     });
     this.paths = L.layerGroup().addTo(this.map);
     this.rooms = L.layerGroup().addTo(this.map);
     this.poi = L.layerGroup().addTo(this.map);
     this.navigation = L.layerGroup().addTo(this.map);
-    this.highlight = L.layerGroup().addTo(this.map);
     this.endpoint = L.layerGroup().addTo(this.map);
     this.endpointRenderer = L.svg();
     this.players = new Map();
@@ -57,25 +70,48 @@ export class Chart {
     this.players.clear();
     this.images.forEach(({image, url}) => { image.remove(); URL.revokeObjectURL(url); });
     this.images = [];
-    for (const group of [this.paths, this.rooms, this.poi, this.navigation, this.highlight, this.endpoint]) group.clearLayers();
+    for (const group of [this.paths, this.rooms, this.poi, this.navigation, this.endpoint]) group.clearLayers();
+    this.region = null;
     this.data = null;
     this.activeRoom = null;
     this.focusedRoom = null;
     clearTimeout(this.clickTimer);
   }
 
-  setRegion(data, preserveZoom, restore) {
+  setRegion(region, layout, preserveZoom, restore) {
     const previousZoom = this.map.getZoom();
     this.clear();
-    this.data = data;
+    this.region = region;
+    this.layout = layout;
+    this.projected = layout === "flat" && Boolean(region.flat);
+    this.map.getContainer().dataset.mapLayout = layout;
+    this.data = region;
+    if (this.projected) {
+      const rooms = Object.fromEntries(Object.values(region.rooms).map(room =>
+        [room.id, {...room, y: room.flat[0], x: room.flat[1]}]));
+      this.data = {...region, rooms, bounds: region.flat.bounds, layers: [{id: "flat", image: region.flat.image}]};
+    }
     if (restore) {
-      this.focusedRoom = Object.hasOwn(data.rooms, restore.focus) ? restore.focus : null;
+      this.focusedRoom = Object.hasOwn(this.data.rooms, restore.focus) ? restore.focus : null;
       this.map.setView(restore.center, restore.zoom, {animate: false});
     }
     else {
       this.fit();
       if (preserveZoom) this.map.setZoom(previousZoom, {animate: false});
     }
+  }
+
+  point(id, point) {
+    if (!this.projected || !point) return point;
+    const {x, y, flat} = this.region.rooms[id];
+    return [flat[0] + (point[0] - y), flat[1] + (point[1] - x)];
+  }
+
+  connectionPath(source, edge) {
+    const start = this.point(source, edge.exit);
+    const end = this.point(edge.target, edge.arrival);
+    if (!start || !end) return [start, end].filter(Boolean);
+    return connectionCurve(start, end, edge.direction, edge.arrival_direction);
   }
 
   keepInView(point) {
@@ -101,6 +137,7 @@ export class Chart {
     this.map.fitBounds(roomBounds(room), {paddingTopLeft: [26, 101], paddingBottomRight: [74, 85],
       maxZoom: 5, animate: false});
     if (target) {
+      target = this.point(id, target);
       this.keepInView(target);
       L.circleMarker(target, {radius: 13, color: ink("--amber"), weight: 2, fillOpacity: .12,
         interactive: false, renderer: this.endpointRenderer, className: "endpoint-highlight"}).addTo(this.endpoint);
@@ -114,22 +151,20 @@ export class Chart {
     return image;
   }
 
-  paint(layer, showPoi, visibleRooms, activeDepth, showConnections, roomSymbols, preview) {
+  paint(layer, showPoi, visibleRooms, showConnections, roomSymbols, preview) {
     if (!this.data) return;
     const {rooms, connections, preview_links, rifts} = this.data;
-    const accept = (room) => room && (layer === "all" || +layer === room.layer)
+    const accept = (room) => room && (layer === "all" || layer === "flat" || +layer === room.layer)
       && (!visibleRooms || visibleRooms.has(room.id));
     const interactive = Object.values(rooms).filter(accept);
-    const idOrder = (a, b) => Number(a.layer === activeDepth) - Number(b.layer === activeDepth);
-    interactive.sort(idOrder);
+    interactive.sort((a, b) => a.layer - b.layer);
     this.paths.clearLayers();
     this.rooms.clearLayers();
     this.poi.clearLayers();
     this.painted = new Set(interactive.map((room) => room.id));
-    for (const [index, pane] of this.panels.entries()) pane.style.zIndex = index === activeDepth ? 235 : 230 + index;
-    this.images.forEach((entry) => this.toggleImage(entry, layer, visibleRooms, activeDepth));
+    this.images.forEach((entry) => this.toggleImage(entry, layer, visibleRooms));
     const connectionStyle = {color: ink("--muted"), opacity: 0.42, weight: 1, dashArray: "3 5", interactive: false};
-    if (showConnections && !visibleRooms && (layer === "all" || +layer === 0) && preview_links?.length) {
+    if (showConnections && !visibleRooms && (layer === "all" || layer === "flat" || +layer === 0) && preview_links?.length) {
       L.polyline(preview_links, connectionStyle).addTo(this.paths);
     }
     const seen = new Set();
@@ -144,11 +179,14 @@ export class Chart {
         const key = [room.id, other.id].sort().join("/");
         if (seen.has(key)) continue;
         seen.add(key);
-        const reverse = connections[other.id].find((candidate) => candidate.target === room.id);
-        L.polyline([edge.exit || midpoint(room), reverse?.exit || midpoint(other)], connectionStyle).addTo(this.paths);
+        const path = this.connectionPath(room.id, edge);
+        if (path.length >= 2) {
+          L.polyline(path, {...connectionStyle, renderer: this.endpointRenderer, noClip: true,
+            smoothFactor: 0, className: "connection-link"}).addTo(this.paths);
+        }
       }
       const hit = L.rectangle(roomBounds(room), {weight: visibleRooms ? 1 : 0, color: ink("--muted"), opacity: .55,
-        fillColor: ink("--edge"), fillOpacity: visibleRooms ? 0.42 : 0.02, bubblingMouseEvents: false});
+        fillColor: ink("--edge"), fillOpacity: visibleRooms ? 0.42 : 0, bubblingMouseEvents: false});
       hit.bindTooltip(() => {
         const label = document.createElement("span");
         label.textContent = room.id;
@@ -162,7 +200,7 @@ export class Chart {
       }).addTo(this.rooms);
       if (showPoi && room.poi) {
         const entry = room.poi_point ?? connections[room.id].find(edge => edge.exit)?.exit;
-        if (entry) L.marker(entry, {icon: mapIcon(roomSymbols?.[room.poi], room.poi === "shelter" ? "庇护" : "业力", "symbol-poi"),
+        if (entry) L.marker(this.point(room.id, entry), {icon: mapIcon(roomSymbols?.[room.poi], room.poi === "shelter" ? "庇护" : "业力", "symbol-poi"),
           title: room.id, alt: room.id, zIndexOffset: 20}).on("click", () => this.onRoom(room.id)).addTo(this.poi);
       }
     }
@@ -186,34 +224,25 @@ export class Chart {
     this.activeRoom = null;
   }
 
-  toggleImage({layer, image}, selection, visibleRooms, active) {
-    if (!visibleRooms && (selection === "all" || +selection === layer)) {
-      image.setOpacity(active == null || active === layer || selection !== "all" ? 1 : 0.64).addTo(this.map);
+  toggleImage({layer, image}, selection, visibleRooms) {
+    if (selection === "flat" && !this.projected) selection = "all";
+    if (!visibleRooms && (selection === "all" || selection === "flat" || +selection === layer)) {
+      image.setOpacity(selection === "all" ? [.78, .88, 1][layer] : 1).addTo(this.map);
     } else image.remove();
-  }
-
-  selectRoom(id) {
-    if (this.activeRoom === id) return;
-    this.activeRoom = id;
-    this.highlight.clearLayers();
-    if (!this.painted?.has(id)) return;
-    L.rectangle(roomBounds(this.data.rooms[id]), {color: ink("--green"), weight: 1.5, fillOpacity: 0.09,
-      interactive: false, dashArray: "4 3"}).addTo(this.highlight);
   }
 
   renderRoute(route) {
     this.navigation.clearLayers();
     if (!route || !this.data) return;
-    const {rooms, connections} = this.data;
-    route.rooms.forEach((id, i) => {
-      if (!this.painted.has(id)) return;
-      L.rectangle(roomBounds(rooms[id]), {color: ink("--amber"), weight: 1.5, fillOpacity: 0.11, interactive: false})
-        .addTo(this.navigation);
-      const next = route.rooms[i + 1];
-      if (!this.painted.has(next)) return;
-      const reverse = connections[next].find((edge) => edge.target === id);
-      const points = [midpoint(rooms[id]), route.links[i].exit, reverse?.exit, midpoint(rooms[next])].filter(Boolean);
-      L.polyline(points, {color: ink("--amber"), weight: 2.5, interactive: false}).addTo(this.navigation);
+    const color = ink("--amber");
+    route.links.forEach((edge, index) => {
+      const id = route.rooms[index];
+      const next = route.rooms[index + 1];
+      if (!this.painted.has(id) || !this.painted.has(next)) return;
+      const points = this.connectionPath(id, edge);
+      const style = {color, weight: 2.5, interactive: false, renderer: this.endpointRenderer};
+      if (points.length >= 2) L.polyline(points, {...style, noClip: true, smoothFactor: 0, className: "route-link"}).addTo(this.navigation);
+      else if (points.length === 1) L.circleMarker(points[0], {...style, radius: 5, fill: false}).addTo(this.navigation);
     });
   }
 
@@ -229,28 +258,29 @@ export class Chart {
     for (const player of players) {
       const mapping = player.mapping;
       if (!mapping?.point || !this.painted?.has(mapping.room)) continue;
+      const point = this.point(mapping.room, mapping.point);
       const key = `${mapping.room}/${mapping.precision}`;
       const style = "slug-marker" + (player.id === primary?.id ? "" : " remote") +
         (mapping.precision === "room" ? " room-only" : "") + (stale ? " stale" : "");
       let entry = this.players.get(player.id);
       if (!entry) {
-        entry = {marker: L.marker(mapping.point, {interactive: false, keyboard: false, zIndexOffset: 1000})};
+        entry = {marker: L.marker(point, {interactive: false, keyboard: false, zIndexOffset: 1000})};
         entry.marker.setIcon(L.divIcon({className: style, iconSize: [13, 13]})).addTo(this.map);
         this.players.set(player.id, entry);
       }
       visible.add(player.id);
       if (entry.style !== style) entry.marker.setIcon(L.divIcon({className: style, iconSize: [13, 13]}));
       const interpolate = moving && mapping.precision === "position" && key === entry.key && !mediaMotion.matches;
-      const unchanged = entry.target && entry.target[0] === mapping.point[0] && entry.target[1] === mapping.point[1];
+      const unchanged = entry.target && entry.target[0] === point[0] && entry.target[1] === point[1];
       if (interpolate && !unchanged) {
         const from = entry.marker.getLatLng();
         entry.from = [from.lat, from.lng];
         entry.since = performance.now();
       } else if (!interpolate) {
-        entry.marker.setLatLng(mapping.point);
+        entry.marker.setLatLng(point);
         entry.from = null;
       }
-      entry.target = mapping.point;
+      entry.target = point;
       entry.style = style;
       entry.key = key;
     }
@@ -265,7 +295,7 @@ export class Chart {
     }
     if (!moving) this.stop();
     else if (!this.frame && [...this.players.values()].some((entry) => entry.from)) this.animate();
-    this.selectRoom(primary?.mapping?.room);
+    this.activeRoom = primary?.mapping?.room;
   }
 
   animate() {
@@ -291,6 +321,6 @@ export class Chart {
 
   focus(id, point) {
     if (!this.data?.rooms[id]) return;
-    this.map.setView(point || midpoint(this.data.rooms[id]), this.map.getZoom(), {animate: false});
+    this.map.setView(this.point(id, point) || midpoint(this.data.rooms[id]), this.map.getZoom(), {animate: false});
   }
 }

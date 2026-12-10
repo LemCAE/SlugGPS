@@ -37,9 +37,15 @@ let followedRoom = null;
 let symbols = {};
 const savedViews = preference("mapViews", {});
 let saveViewTimer = null;
+const mapLayout = () => $("layer").value === "flat" ? "flat" : "layered";
+const viewKey = (mapId, code, layout) => `${mapId}/${code}${layout === "flat" ? "/flat" : ""}`;
 
 const checkboxes = {poi: true, trail: true, spoilers: false, "show-geometry": true, "show-connections": true,
+  "show-room-traces": false,
   "show-exits": true, "show-pipes": true, "show-dens": true, "show-creatures": true, "show-tags": true,
+  "show-sealed": preference("show-exits", true), "show-gate-crossings": preference("show-exits", true),
+  "show-rifts": preference("show-exits", true), "show-dead": preference("show-pipes", true),
+  "show-transports": preference("show-pipes", true), "show-npc": preference("show-pipes", true),
   "show-food": true, "show-pearl": false, "show-unlock": false, "show-items": false, "show-other": false,
   "show-hide-reveals": false};
 for (const [id, initial] of Object.entries(checkboxes)) {
@@ -88,14 +94,18 @@ chart.map.on("moveend zoomend resize", () => {
   detailLayer.schedule();
   if (!chart.data || chart.data.id !== selection.region || chart.data.map_id !== selection.map) return;
   const center = chart.map.getCenter();
-  const prefix = `${chart.data.map_id}/${chart.data.id}`;
+  const prefix = viewKey(chart.data.map_id, chart.data.id, chart.layout);
   delete savedViews[prefix];
   savedViews[prefix] = {center: [center.lat, center.lng], zoom: chart.map.getZoom(), focus: chart.focusedRoom};
   const keys = Object.keys(savedViews);
   if (keys.length > 32) delete savedViews[keys[0]];
   clearTimeout(saveViewTimer);
-  saveViewTimer = setTimeout(() => save("mapViews", savedViews), 180);
+  saveViewTimer = setTimeout(() => {
+    save("mapViews", savedViews);
+    saveViewTimer = null;
+  }, 180);
 });
+window.addEventListener("pagehide", () => { if (saveViewTimer !== null) save("mapViews", savedViews); });
 
 function options(select, list, label, group) {
   const groups = new Map();
@@ -150,20 +160,22 @@ function jumpTo(target) {
 
 async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
   if (typeof focusRoom === "string") focusRoom = {room: focusRoom};
-  if (mapRequest && selection.map === mapId && selection.region === code) {
+  const layout = mapLayout();
+  if (mapRequest?.layout === layout && selection.map === mapId && selection.region === code) {
     if (focusRoom) mapRequest.focus = focusRoom;
     return;
   }
-  if (selection.map === mapId && selection.region === code && chart.data) {
+  if (selection.map === mapId && selection.region === code && chart.data && chart.layout === layout) {
     if (focusRoom) {
       chart.fitRoom(focusRoom.room, focusRoom.point);
       draw(true);
     }
     return;
   }
+  const keepZoom = preserveZoom && Boolean(chart.data);
   mapRequest?.controller.abort();
   detailLayer.clear();
-  const request = {controller: new AbortController(), focus: focusRoom};
+  const request = {controller: new AbortController(), focus: focusRoom, layout};
   mapRequest = request;
   const signal = request.controller.signal;
   selection = {map: mapId, region: code};
@@ -202,29 +214,30 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
     const data = await getJson(`/api/maps/${mapId}/regions/${code}`, signal);
     if (signal.aborted) return;
     $("map-source").hidden = data.source !== "community_preview";
-    const remembered = !preserveZoom && !request.focus ? savedViews[`${data.map_id}/${data.id}`] : null;
+    const remembered = !keepZoom && !request.focus ? savedViews[viewKey(data.map_id, data.id, layout)] : null;
     const restore = remembered?.center?.length === 2 && remembered.center.every(Number.isFinite) &&
       Number.isFinite(remembered.zoom) ? remembered : null;
     const hadFocus = Boolean(chart.focusedRoom);
-    chart.setRegion(data, preserveZoom, restore);
+    chart.setRegion(data, layout, keepZoom, restore);
     if (request.focus) chart.fitRoom(request.focus.room, request.focus.point);
     else if (follow && playerOnChart()) {
       if ($("room-follow").value === "fit" && followedRoom) chart.fitRoom(primary.mapping.room);
-      else if (preserveZoom || restore) {
+      else if (keepZoom || restore) {
         if (hadFocus) chart.focusedRoom = primary.mapping.room;
         chart.focus(primary.mapping.room, primary.mapping.point);
       }
-      else chart.keepInView(primary.mapping.point);
+      else chart.keepInView(chart.point(primary.mapping.room, primary.mapping.point));
       followedRoom = `${data.map_id}/${data.id}/${primary.mapping.room}`;
     }
     draw(true);
-    if (!data.layers.length) {
+    const layers = chart.data.layers;
+    if (!layers.length) {
       showMessage("");
       return;
     }
-    showMessage(`正在载入地图图层 0/${data.layers.length}`);
+    showMessage(`正在载入地图图层 0/${layers.length}`);
     let loaded = 0;
-    const images = await Promise.allSettled(data.layers.map(async (layer) => {
+    const images = await Promise.allSettled(layers.map(async (layer) => {
       const blob = await (await fetchLocal(layer.image, signal)).blob();
       if (signal.aborted) return;
       const url = URL.createObjectURL(blob);
@@ -234,10 +247,9 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
         await decoded.decode();
         if (signal.aborted) return;
         const image = chart.addImage(layer.id, url);
-        chart.toggleImage({layer: layer.id, image}, $("layer").value, $("spoilers").checked ? roomLog() : null,
-          playerOnChart() ? primary.mapping.layer : null);
+        chart.toggleImage({layer: layer.id, image}, $("layer").value, $("spoilers").checked ? roomLog() : null);
         loaded += 1;
-        showMessage(`正在载入地图图层 ${loaded}/${data.layers.length}`);
+        showMessage(`正在载入地图图层 ${loaded}/${layers.length}`);
       } finally {
         if (!chart.images.some((entry) => entry.url === url)) URL.revokeObjectURL(url);
       }
@@ -288,12 +300,11 @@ function draw(force = false) {
   const data = chart.data;
   if (data.map_id !== selection.map || data.id !== selection.region) return;
   const visibleRooms = $("spoilers").checked ? roomLog() : null;
-  const active = data.rooms[chart.focusedRoom]?.layer ?? (playerOnChart() ? primary.mapping.layer : null);
-  const details = [$("layer").value, $("poi").checked, active, visibleRooms?.size ?? "all", $("show-connections").checked,
-    $("show-geometry").checked, $("show-exits").checked].join("/");
+  const details = [$("layer").value, $("poi").checked, visibleRooms?.size ?? "all", $("show-connections").checked,
+    $("show-geometry").checked, $("show-rifts").checked].join("/");
   if (force || drawn !== details) {
-    chart.paint($("layer").value, $("poi").checked, visibleRooms, active, $("show-connections").checked, symbols.room_tags,
-      {geometry: $("show-geometry").checked, rifts: $("show-exits").checked, riftSymbol: symbols.symbols?.WatcherRift});
+    chart.paint($("layer").value, $("poi").checked, visibleRooms, $("show-connections").checked, symbols.room_tags,
+      {geometry: $("show-geometry").checked, rifts: $("show-rifts").checked, riftSymbol: symbols.symbols?.WatcherRift});
     drawn = details;
     detailLayer.schedule();
   }
@@ -307,7 +318,9 @@ function draw(force = false) {
   const currentTrail = [];
   const trackRoom = `${data.map_id}/${data.id}/${pin?.mapping.room}`;
   if ($("trail").checked && pin?.mapping.precision === "position") {
-    for (let i = track.length - 1; i >= 0 && track[i].key === trackRoom; i -= 1) currentTrail.unshift(track[i].point);
+    for (let i = track.length - 1; i >= 0 && track[i].key === trackRoom; i -= 1) {
+      currentTrail.unshift(chart.point(pin.mapping.room, track[i].point));
+    }
   }
   chart.renderTrail(currentTrail);
 }
@@ -350,6 +363,7 @@ function updateStatus() {
   $("source").dataset.source = packet?.source || "";
   setText("source", packet?.source === "simulator" ? "模拟模式" : "真实游戏");
   setText("room", player?.room || "—");
+  setText("hud-room", player?.room || "等待位置");
   setText("coords", player ? `X ${player.x?.toFixed(1) ?? "—"}  Y ${player.y?.toFixed(1) ?? "—"}` : "X —  Y —");
   setText("precision", player ? precisionNames[player.mapping?.precision] || "地图不支持" : "等待位置");
   const motion = player?.alive === false ? "已死亡" : player?.in_shortcut ? "通过管道" : statusNames[packet?.status];
@@ -360,6 +374,8 @@ function updateStatus() {
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   setText("rain", packet?.rain_state === "precycle" ? "周期前降雨" : packet?.rain_state === "rain" ? "降雨中" :
     packet?.rain_remaining_seconds != null ? clock : "—");
+  setText("hud-rain", $("rain").textContent);
+  $("hud-rain").hidden = $("rain").textContent === "—";
   setText("food", player?.food == null ? "—" : `${player.food} / ${player.food_required ?? "—"}` +
     (player.food_max == null ? "" : `（上限 ${player.food_max}）`));
   setText("karma", packet?.karma == null ? "—" : `${packet.karma + 1} / ${packet.karma_cap == null ? "—" : packet.karma_cap + 1}`);
@@ -423,6 +439,8 @@ async function setDestination(id) {
   route = null;
   lastRouteKey = "";
   $("clear-route").hidden = false;
+  setText("hud-destination", id === "@shelter" ? "庇护所" : id);
+  $("hud-destination").hidden = false;
   chart.renderRoute(null);
   await refreshRoute();
 }
@@ -433,6 +451,7 @@ function clearRoute() {
   lastRouteKey = "";
   routeVersion += 1;
   $("clear-route").hidden = true;
+  $("hud-destination").hidden = true;
   chart.renderRoute(null);
   setText("route-note", "点选地图中的房间、庇护所或业力门。");
 }
@@ -483,7 +502,7 @@ async function refreshRoute() {
       route = {...result, map: mapId, region};
       const next = result.rooms[1];
       const exit = result.links[0]?.exit;
-      const room = chart.data?.rooms[start];
+      const room = chart.region?.rooms[start];
       const hint = exit && room ? `，出口位于房间内 (${Math.round((exit[1] - room.x) * 20)}, ${Math.round((exit[0] - room.y) * 20)})` : "";
       const goal = result.steps.at(-1);
       const crossing = result.transition ? `经 ${result.transition.gate} 前往 ${result.transition.region}。` : "";
@@ -564,14 +583,14 @@ async function boot() {
 }
 $("follow").addEventListener("click", () => setFollow(!follow));
 $("locate").addEventListener("click", () => {
-  if (playerOnChart() && $("layer").value !== "all" && +$("layer").value !== primary.mapping.layer) $("layer").value = "all";
+  if (playerOnChart() && mapLayout() === "layered" && $("layer").value !== "all" && +$("layer").value !== primary.mapping.layer) $("layer").value = "all";
   if (chart.focusedRoom && playerOnChart()) chart.focusedRoom = primary.mapping.room;
   setFollow(true);
 });
 $("focus-room").addEventListener("click", () => {
   const code = (primary?.region || lastState?.telemetry?.region)?.toUpperCase();
   if (playerOnChart()) {
-    if ($("layer").value !== "all" && +$("layer").value !== primary.mapping.layer) $("layer").value = "all";
+    if (mapLayout() === "layered" && $("layer").value !== "all" && +$("layer").value !== primary.mapping.layer) $("layer").value = "all";
     chart.fitRoom(primary.mapping.room);
     draw(true);
     detailLayer.schedule();
@@ -586,25 +605,88 @@ $("fit").addEventListener("click", () => {
   draw(true);
   detailLayer.schedule();
 });
-function sidebar(collapsed) {
-  document.body.dataset.sidebar = collapsed ? "hidden" : "shown";
-  $("toggle-sidebar").setAttribute("aria-expanded", String(!collapsed));
-  $("toggle-sidebar").setAttribute("aria-label", collapsed ? "显示侧栏" : "折叠侧栏");
+const panelNames = {live: "当前位置", browse: "浏览地图", navigate: "导航"};
+const hudPanels = Object.keys(panelNames).map(id => ({id, home: $("home-" + id), content: $("panel-" + id),
+  hud: $("hud-" + id), setting: $("dock-" + id), button: document.querySelector(`[data-dock="${id}"]`)}));
+let sidebarCollapsed = preference("sidebarCollapsed", false);
+const dockedPanels = preference("dockedPanels", {});
+
+function renderSidebar() {
+  let count = 0;
+  for (const {id, home, content, hud, setting, button} of hudPanels) {
+    const docked = sidebarCollapsed || Boolean(dockedPanels[id]);
+    const target = docked ? hud : home;
+    if (content.parentElement !== target) {
+      hud.open = false;
+      target.append(content);
+    }
+    hud.hidden = !docked;
+    home.hidden = docked;
+    setting.checked = docked;
+    if (docked) count += 1;
+    const label = `${docked ? "移回侧栏" : "折叠到地图 HUD"} · ${panelNames[id]}`;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.textContent = docked ? "↙" : "↗";
+  }
+  $("map-hud").hidden = count === 0;
+  const hidden = count === hudPanels.length;
+  document.body.dataset.sidebar = hidden ? "hidden" : "shown";
+  $("toggle-sidebar").setAttribute("aria-expanded", String(!hidden));
+  $("toggle-sidebar").setAttribute("aria-label", hidden ? "显示侧栏" : "折叠侧栏");
 }
-sidebar(preference("sidebarCollapsed", false));
+
+function dockPanel(id, docked) {
+  if (sidebarCollapsed) {
+    sidebarCollapsed = false;
+    for (const panel of hudPanels) dockedPanels[panel.id] = true;
+  }
+  dockedPanels[id] = docked;
+  save("sidebarCollapsed", sidebarCollapsed);
+  save("dockedPanels", dockedPanels);
+  renderSidebar();
+}
+
+for (const {id, hud, setting, button} of hudPanels) {
+  setting.addEventListener("change", () => dockPanel(id, setting.checked));
+  button.addEventListener("click", () => {
+    const docked = hud.hidden;
+    dockPanel(id, docked);
+    (docked ? hud.firstElementChild : button).focus();
+  });
+  hud.addEventListener("toggle", () => { if (hud.open) $("layer-panel").open = false; });
+}
+$("layer-panel").addEventListener("toggle", () => {
+  if ($("layer-panel").open) hudPanels.forEach(({hud}) => { hud.open = false; });
+});
+renderSidebar();
 $("toggle-sidebar").addEventListener("click", () => {
-  const collapsed = document.body.dataset.sidebar !== "hidden";
-  sidebar(collapsed);
-  save("sidebarCollapsed", collapsed);
+  sidebarCollapsed = document.body.dataset.sidebar !== "hidden";
+  if (!sidebarCollapsed && hudPanels.every(({id}) => dockedPanels[id])) {
+    for (const {id} of hudPanels) dockedPanels[id] = false;
+  }
+  save("dockedPanels", dockedPanels);
+  save("sidebarCollapsed", sidebarCollapsed);
+  renderSidebar();
 });
 function immersive(enabled) {
   document.body.dataset.immersive = String(enabled);
   $("immersive").setAttribute("aria-pressed", String(enabled));
   $("immersive").setAttribute("aria-label", enabled ? "退出纯地图模式" : "进入纯地图模式");
-  if (enabled) $("layer-panel").open = false;
+  if (enabled) {
+    $("layer-panel").open = false;
+    hudPanels.forEach(({hud}) => { hud.open = false; });
+  }
 }
 $("immersive").addEventListener("click", () => immersive(document.body.dataset.immersive !== "true"));
-document.addEventListener("keydown", event => { if (event.key === "Escape") immersive(false); });
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || $("token-dialog").open) return;
+  const open = hudPanels.find(({hud}) => hud.open)?.hud ?? ($("layer-panel").open ? $("layer-panel") : null);
+  if (open) {
+    open.open = false;
+    open.firstElementChild.focus();
+  } else immersive(false);
+});
 $("theme").addEventListener("click", () => {
   const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   document.documentElement.dataset.theme = theme;
@@ -628,7 +710,13 @@ $("region").addEventListener("change", (event) => {
   setFollow(false);
   loadRegion(selection.map, event.target.value, true);
 });
-$("layer").addEventListener("change", (event) => { save("layer", event.target.value); draw(true); });
+$("layer").addEventListener("change", (event) => {
+  save("layer", event.target.value);
+  const layout = mapRequest?.layout ?? chart.layout;
+  if (layout !== mapLayout() && selection.map) {
+    loadRegion(selection.map, selection.region, false, mapRequest?.focus ?? chart.focusedRoom);
+  } else draw(true);
+});
 $("spoilers").addEventListener("change", () => { lastRouteKey = ""; if (destination) refreshRoute(); });
 $("near-shelter").addEventListener("click", () => setDestination("@shelter"));
 $("clear-route").addEventListener("click", clearRoute);
