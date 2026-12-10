@@ -8,3 +8,4 @@
 - 只读访问游戏数据。构建引用本机程序集，勿提交游戏 DLL、地图原图、运行缓存、配置或存档。
 - 切勿以模拟状态标记真实游戏在线。只有被验证过的变换才输出精确标记。
 - 更新 docs/PROGRESS.md 时记录实际验证结果与阻塞。
+- 开展 Navigation Builder 相关开发前，必须阅读 `docs/NAVIGATION_DESIGN.md`、`docs/NAVIGATION_BUILDER.md` 和 `docs/NAVIGATION_MOVEMENT_SPEC.md`。总体设计文档规定需求、阶段边界与架构决策；Builder 文档规定数据接口；Movement Spec 是运动机制研究参考，不应将未经验证的仿真假设视为实机事实。未经明确要求，不扩大当前阶段的开发范围。
