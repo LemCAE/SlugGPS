@@ -1,0 +1,1049 @@
+{
+  "model_tier": "two_chunk_discrete_idealized_sim",
+  "template_id": "stand_hold_white",
+  "profile_id": "white",
+  "environment": {
+    "name": "flat_floor",
+    "kind": "flat_floor"
+  },
+  "initial_state": {
+    "datum": "local_floor_top_y0",
+    "start_pose": "GROUND_STAND",
+    "pre_impulse_p0": [
+      10.0,
+      25.0
+    ],
+    "pre_impulse_p1": [
+      10.0,
+      8.0
+    ],
+    "pre_impulse_v0": [
+      0.0,
+      0.0
+    ],
+    "pre_impulse_v1": [
+      0.0,
+      0.0
+    ],
+    "standing": true,
+    "chunk_distance": 17.0
+  },
+  "control_sequence": [
+    {
+      "tick": 0,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 1,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 2,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 3,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 4,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 5,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 6,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 7,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 8,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 9,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 10,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 11,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 12,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 13,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 14,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 15,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 16,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 17,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 18,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 19,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 20,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    }
+  ],
+  "frames": [
+    {
+      "tick": 0,
+      "p0": [
+        10.0,
+        25.0
+      ],
+      "p1": [
+        10.0,
+        8.0
+      ],
+      "v0": [
+        0.0,
+        4.0
+      ],
+      "v1": [
+        0.0,
+        3.0
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 8.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        -1
+      ],
+      "cp1": [
+        0,
+        -1
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 1,
+      "p0": [
+        10.0,
+        27.5974
+      ],
+      "p1": [
+        10.0,
+        10.5974
+      ],
+      "v0": [
+        0.0,
+        8.847399999999999
+      ],
+      "v1": [
+        0.0,
+        0.8474000000000013
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 6.5,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 2,
+      "p0": [
+        10.0,
+        31.5408526
+      ],
+      "p1": [
+        10.0,
+        14.5408526
+      ],
+      "v0": [
+        0.0,
+        9.743452600000001
+      ],
+      "v1": [
+        0.0,
+        1.7434525999999977
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 5.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 3,
+      "p0": [
+        10.0,
+        36.3794617474
+      ],
+      "p1": [
+        10.0,
+        19.3794617474
+      ],
+      "v0": [
+        0.0,
+        10.188609147399998
+      ],
+      "v1": [
+        0.0,
+        2.1886091473999993
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 3.5,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 4,
+      "p0": [
+        10.0,
+        41.6627822856526
+      ],
+      "p1": [
+        10.0,
+        24.6627822856526
+      ],
+      "v0": [
+        0.0,
+        10.183320538252598
+      ],
+      "v1": [
+        0.0,
+        2.183320538252598
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 2.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 5,
+      "p0": [
+        10.0,
+        46.940819503366946
+      ],
+      "p1": [
+        10.0,
+        29.940819503366946
+      ],
+      "v0": [
+        0.0,
+        9.728037217714348
+      ],
+      "v1": [
+        0.0,
+        1.728037217714343
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.5,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 6,
+      "p0": [
+        10.0,
+        51.76402868386358
+      ],
+      "p1": [
+        10.0,
+        34.76402868386358
+      ],
+      "v0": [
+        0.0,
+        8.82320918049663
+      ],
+      "v1": [
+        0.0,
+        0.823209180496633
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": -1.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 7,
+      "p0": [
+        10.0,
+        55.683314655179714
+      ],
+      "p1": [
+        10.0,
+        38.683314655179714
+      ],
+      "v0": [
+        0.0,
+        7.919285971316134
+      ],
+      "v1": [
+        0.0,
+        -0.08071402868386501
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 8,
+      "p0": [
+        10.0,
+        58.69958134052453
+      ],
+      "p1": [
+        10.0,
+        41.69958134052453
+      ],
+      "v0": [
+        0.0,
+        7.016266685344818
+      ],
+      "v1": [
+        0.0,
+        -0.9837333146551828
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 9,
+      "p0": [
+        10.0,
+        60.81373175918401
+      ],
+      "p1": [
+        10.0,
+        43.81373175918401
+      ],
+      "v0": [
+        0.0,
+        6.114150418659475
+      ],
+      "v1": [
+        0.0,
+        -1.885849581340529
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 10,
+      "p0": [
+        10.0,
+        62.026668027424826
+      ],
+      "p1": [
+        10.0,
+        45.026668027424826
+      ],
+      "v0": [
+        0.0,
+        5.212936268240813
+      ],
+      "v1": [
+        0.0,
+        -2.787063731759186
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 11,
+      "p0": [
+        10.0,
+        62.3392913593974
+      ],
+      "p1": [
+        10.0,
+        45.3392913593974
+      ],
+      "v0": [
+        0.0,
+        4.312623331972569
+      ],
+      "v1": [
+        0.0,
+        -3.6873766680274245
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 12,
+      "p0": [
+        10.0,
+        61.752502068038
+      ],
+      "p1": [
+        10.0,
+        44.752502068038
+      ],
+      "v0": [
+        0.0,
+        3.413210708640601
+      ],
+      "v1": [
+        0.0,
+        -4.586789291359402
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 13,
+      "p0": [
+        10.0,
+        60.26719956596996
+      ],
+      "p1": [
+        10.0,
+        43.26719956596996
+      ],
+      "v0": [
+        0.0,
+        2.514697497931962
+      ],
+      "v1": [
+        0.0,
+        -5.485302502068044
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 14,
+      "p0": [
+        10.0,
+        57.88428236640399
+      ],
+      "p1": [
+        10.0,
+        40.88428236640399
+      ],
+      "v0": [
+        0.0,
+        1.6170828004340279
+      ],
+      "v1": [
+        0.0,
+        -6.382917199565974
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 15,
+      "p0": [
+        10.0,
+        54.60464808403758
+      ],
+      "p1": [
+        10.0,
+        37.60464808403758
+      ],
+      "v0": [
+        0.0,
+        0.7203657176335918
+      ],
+      "v1": [
+        0.0,
+        -7.279634282366406
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 16,
+      "p0": [
+        10.0,
+        50.429193435953536
+      ],
+      "p1": [
+        10.0,
+        33.429193435953536
+      ],
+      "v0": [
+        0.0,
+        -0.17545464808404088
+      ],
+      "v1": [
+        0.0,
+        -8.17545464808404
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 17,
+      "p0": [
+        10.0,
+        45.35881424251758
+      ],
+      "p1": [
+        10.0,
+        28.358814242517578
+      ],
+      "v0": [
+        0.0,
+        -1.0703791934359552
+      ],
+      "v1": [
+        0.0,
+        -9.070379193435958
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 18,
+      "p0": [
+        10.0,
+        39.39440542827506
+      ],
+      "p1": [
+        10.0,
+        22.394405428275057
+      ],
+      "v0": [
+        0.0,
+        -1.9644088142425211
+      ],
+      "v1": [
+        0.0,
+        -9.96440881424252
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 19,
+      "p0": [
+        10.0,
+        32.53686102284678
+      ],
+      "p1": [
+        10.0,
+        15.53686102284678
+      ],
+      "v0": [
+        0.0,
+        -2.8575444054282784
+      ],
+      "v1": [
+        0.0,
+        -10.857544405428277
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 20,
+      "p0": [
+        10.0,
+        26.891537080911966
+      ],
+      "p1": [
+        10.0,
+        9.891537080911965
+      ],
+      "v0": [
+        0.0,
+        -5.645323941934815
+      ],
+      "v1": [
+        0.0,
+        1.8915370809119647
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        -1
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    }
+  ],
+  "candidate_endpoint": {
+    "template_id": "stand_hold_white",
+    "profile_id": "white",
+    "end_tick": 20,
+    "end_tx": 0,
+    "end_ty": 0,
+    "end_pose": "GROUND_STAND",
+    "termination_type": "LAND_GROUND",
+    "cm_dx_u": 0.0,
+    "cm_dx_tiles": 0.0,
+    "cm_dy_u": 1.8915,
+    "cm_dy_tiles": 0.0946,
+    "peak_foot_clr_u": 37.3393,
+    "peak_head_clr_u": 53.3393,
+    "peak_head_center_u": 62.3393,
+    "impact_speed_u": 11.7458,
+    "stun_risk": false,
+    "lethal": false,
+    "swept_masks": {
+      "must_be_non_solid_tiles": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ]
+      ],
+      "oneway_floor_sensitive_tiles": [
+        {
+          "tx": 0,
+          "ty": 1,
+          "tick": 9
+        },
+        {
+          "tx": 0,
+          "ty": 1,
+          "tick": 10
+        },
+        {
+          "tx": 0,
+          "ty": 1,
+          "tick": 11
+        },
+        {
+          "tx": 0,
+          "ty": 1,
+          "tick": 12
+        },
+        {
+          "tx": 0,
+          "ty": 1,
+          "tick": 13
+        },
+        {
+          "tx": 0,
+          "ty": 1,
+          "tick": 14
+        },
+        {
+          "tx": 0,
+          "ty": 1,
+          "tick": 15
+        },
+        {
+          "tx": 0,
+          "ty": 0,
+          "tick": 18
+        },
+        {
+          "tx": 0,
+          "ty": 0,
+          "tick": 19
+        }
+      ],
+      "hazard_exposure_tiles": [
+        [
+          0,
+          -1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ]
+      ],
+      "tangent_contact_tiles": [
+        [
+          0,
+          -1
+        ]
+      ],
+      "clearance_padded_tiles": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ]
+      ]
+    }
+  }
+}

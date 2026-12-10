@@ -1,0 +1,425 @@
+{
+  "model_tier": "two_chunk_discrete_idealized_sim",
+  "template_id": "wall_jump_chimney_2t_white",
+  "profile_id": "white",
+  "environment": {
+    "name": "chimney",
+    "kind": "chimney"
+  },
+  "initial_state": {
+    "datum": "local_floor_top_y0",
+    "start_pose": "WALL_L",
+    "pre_impulse_p0": [
+      9.0,
+      25.0
+    ],
+    "pre_impulse_p1": [
+      8.0,
+      8.0
+    ],
+    "pre_impulse_v0": [
+      0.0,
+      0.0
+    ],
+    "pre_impulse_v1": [
+      0.0,
+      0.0
+    ],
+    "standing": true,
+    "chunk_distance": 17.0
+  },
+  "control_sequence": [
+    {
+      "tick": 0,
+      "x": 1,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 1,
+      "x": 1,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 2,
+      "x": 1,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 3,
+      "x": 1,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 4,
+      "x": 1,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 5,
+      "x": 1,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    }
+  ],
+  "frames": [
+    {
+      "tick": 0,
+      "p0": [
+        9.0,
+        25.0
+      ],
+      "p1": [
+        8.0,
+        8.0
+      ],
+      "v0": [
+        6.0,
+        8.0
+      ],
+      "v1": [
+        5.0,
+        7.0
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 8,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 1,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 1,
+      "p0": [
+        14.932755847256397,
+        31.541457526147013
+      ],
+      "p1": [
+        13.056244152743604,
+        14.645342473852988
+      ],
+      "v0": [
+        5.932755847256396,
+        10.54145752614701
+      ],
+      "v1": [
+        5.056244152743604,
+        2.6453424738529883
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 7,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 1,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 2,
+      "p0": [
+        20.42161183945269,
+        37.22918072940244
+      ],
+      "p1": [
+        18.54539916054731,
+        20.33303247059757
+      ],
+      "v0": [
+        5.488855992196296,
+        9.687723203255418
+      ],
+      "v1": [
+        5.489155007803704,
+        1.687689996744579
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 6,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 1,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 3,
+      "p0": [
+        25.605886137179656,
+        42.03998282028634
+      ],
+      "p1": [
+        24.32815785182034,
+        25.088068166513665
+      ],
+      "v0": [
+        5.184274297726965,
+        8.810802090883902
+      ],
+      "v1": [
+        5.782758691273035,
+        0.7550356959160949
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 5,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 1,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 4,
+      "p0": [
+        30.676119422542484,
+        45.93992025335956
+      ],
+      "p1": [
+        30.21399052246851,
+        28.94620268245364
+      ],
+      "v0": [
+        5.070233285362828,
+        7.899937433073219
+      ],
+      "v1": [
+        5.885832670648172,
+        -0.14186548406002242
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 4,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 1,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 5,
+      "p0": [
+        31.160644080689092,
+        48.91234144366247
+      ],
+      "p1": [
+        31.839355919310908,
+        31.925895369214917
+      ],
+      "v0": [
+        0.16064408068909067,
+        2.9724211903029056
+      ],
+      "v1": [
+        -0.16064408068909067,
+        2.979692686761277
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 4,
+      "cp0": [
+        1,
+        0
+      ],
+      "cp1": [
+        1,
+        0
+      ],
+      "ctrl_x": 1,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    }
+  ],
+  "candidate_endpoint": {
+    "template_id": "wall_jump_chimney_2t_white",
+    "profile_id": "white",
+    "end_tick": 5,
+    "end_tx": 1,
+    "end_ty": 1,
+    "end_pose": "WALL_R",
+    "termination_type": "CATCH_WALL_R",
+    "cm_dx_u": 23.0,
+    "cm_dx_tiles": 1.15,
+    "cm_dy_u": 23.9191,
+    "cm_dy_tiles": 1.196,
+    "peak_foot_clr_u": 23.9259,
+    "peak_head_clr_u": 39.9123,
+    "peak_head_center_u": 48.9123,
+    "impact_speed_u": 0.0,
+    "stun_risk": false,
+    "lethal": false,
+    "swept_masks": {
+      "must_be_non_solid_tiles": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ]
+      ],
+      "oneway_floor_sensitive_tiles": [],
+      "hazard_exposure_tiles": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          -1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ]
+      ],
+      "tangent_contact_tiles": [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          -1
+        ],
+        [
+          2,
+          2
+        ]
+      ],
+      "clearance_padded_tiles": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          1
+        ]
+      ]
+    }
+  }
+}

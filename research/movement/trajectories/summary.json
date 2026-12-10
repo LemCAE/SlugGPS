@@ -1,0 +1,1210 @@
+{
+  "model_tier": "two_chunk_discrete_idealized_sim",
+  "datum": "local_floor_top_y0 (floor tile at ty=-1 spanning [-20,0), start tile ty=0 spanning [0,20))",
+  "steady_speeds": {
+    "white": {
+      "stand_walk": {
+        "u_per_tick": 4.1,
+        "tiles_per_sec": 8.2
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.1,
+        "tiles_per_sec": 4.2
+      },
+      "hang_from_beam": {
+        "u_per_tick": 1.1857,
+        "tiles_per_sec": 2.37
+      },
+      "climb_pole_up": {
+        "u_per_tick": 2.894,
+        "tiles_per_sec": 5.79
+      },
+      "corridor_climb": {
+        "u_per_tick": 2.6321,
+        "tiles_per_sec": 5.26
+      }
+    },
+    "yellow": {
+      "stand_walk": {
+        "u_per_tick": 4.1,
+        "tiles_per_sec": 8.2
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.1,
+        "tiles_per_sec": 4.2
+      },
+      "hang_from_beam": {
+        "u_per_tick": 1.1857,
+        "tiles_per_sec": 2.37
+      },
+      "climb_pole_up": {
+        "u_per_tick": 2.894,
+        "tiles_per_sec": 5.79
+      },
+      "corridor_climb": {
+        "u_per_tick": 2.6321,
+        "tiles_per_sec": 5.26
+      }
+    },
+    "red": {
+      "stand_walk": {
+        "u_per_tick": 4.92,
+        "tiles_per_sec": 9.84
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.4792,
+        "tiles_per_sec": 4.96
+      },
+      "hang_from_beam": {
+        "u_per_tick": 1.5602,
+        "tiles_per_sec": 3.12
+      },
+      "climb_pole_up": {
+        "u_per_tick": 3.3925,
+        "tiles_per_sec": 6.79
+      },
+      "corridor_climb": {
+        "u_per_tick": 3.1585,
+        "tiles_per_sec": 6.32
+      }
+    },
+    "gourmand": {
+      "stand_walk": {
+        "u_per_tick": 4.1,
+        "tiles_per_sec": 8.2
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.1,
+        "tiles_per_sec": 4.2
+      },
+      "hang_from_beam": {
+        "u_per_tick": 0.8862,
+        "tiles_per_sec": 1.77
+      },
+      "climb_pole_up": {
+        "u_per_tick": 2.4952,
+        "tiles_per_sec": 4.99
+      },
+      "corridor_climb": {
+        "u_per_tick": 2.2636,
+        "tiles_per_sec": 4.53
+      }
+    },
+    "rivulet": {
+      "stand_walk": {
+        "u_per_tick": 7.175,
+        "tiles_per_sec": 14.35
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 3.2489,
+        "tiles_per_sec": 6.5
+      },
+      "hang_from_beam": {
+        "u_per_tick": 2.3839,
+        "tiles_per_sec": 4.77
+      },
+      "climb_pole_up": {
+        "u_per_tick": 4.4892,
+        "tiles_per_sec": 8.98
+      },
+      "corridor_climb": {
+        "u_per_tick": 4.2114,
+        "tiles_per_sec": 8.42
+      }
+    },
+    "artificer": {
+      "stand_walk": {
+        "u_per_tick": 4.92,
+        "tiles_per_sec": 9.84
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.4792,
+        "tiles_per_sec": 4.96
+      },
+      "hang_from_beam": {
+        "u_per_tick": 1.5602,
+        "tiles_per_sec": 3.12
+      },
+      "climb_pole_up": {
+        "u_per_tick": 3.3925,
+        "tiles_per_sec": 6.79
+      },
+      "corridor_climb": {
+        "u_per_tick": 3.1585,
+        "tiles_per_sec": 6.32
+      }
+    },
+    "spear": {
+      "stand_walk": {
+        "u_per_tick": 4.92,
+        "tiles_per_sec": 9.84
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.4792,
+        "tiles_per_sec": 4.96
+      },
+      "hang_from_beam": {
+        "u_per_tick": 1.5602,
+        "tiles_per_sec": 3.12
+      },
+      "climb_pole_up": {
+        "u_per_tick": 3.3925,
+        "tiles_per_sec": 6.79
+      },
+      "corridor_climb": {
+        "u_per_tick": 3.1585,
+        "tiles_per_sec": 6.32
+      }
+    },
+    "saint": {
+      "stand_walk": {
+        "u_per_tick": 4.1,
+        "tiles_per_sec": 8.2
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.1,
+        "tiles_per_sec": 4.2
+      },
+      "hang_from_beam": {
+        "u_per_tick": 1.1857,
+        "tiles_per_sec": 2.37
+      },
+      "climb_pole_up": {
+        "u_per_tick": 2.894,
+        "tiles_per_sec": 5.79
+      },
+      "corridor_climb": {
+        "u_per_tick": 2.6321,
+        "tiles_per_sec": 5.26
+      }
+    },
+    "watcher": {
+      "stand_walk": {
+        "u_per_tick": 4.1,
+        "tiles_per_sec": 8.2
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.1,
+        "tiles_per_sec": 4.2
+      },
+      "hang_from_beam": {
+        "u_per_tick": 1.1857,
+        "tiles_per_sec": 2.37
+      },
+      "climb_pole_up": {
+        "u_per_tick": 2.894,
+        "tiles_per_sec": 5.79
+      },
+      "corridor_climb": {
+        "u_per_tick": 2.6321,
+        "tiles_per_sec": 5.26
+      }
+    },
+    "sofanthiel": {
+      "stand_walk": {
+        "u_per_tick": 4.1,
+        "tiles_per_sec": 8.2
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.1,
+        "tiles_per_sec": 4.2
+      },
+      "hang_from_beam": {
+        "u_per_tick": 1.1857,
+        "tiles_per_sec": 2.37
+      },
+      "climb_pole_up": {
+        "u_per_tick": 2.894,
+        "tiles_per_sec": 5.79
+      },
+      "corridor_climb": {
+        "u_per_tick": 2.6321,
+        "tiles_per_sec": 5.26
+      }
+    },
+    "sofanthiel_cc_pain": {
+      "stand_walk": {
+        "u_per_tick": 4.1,
+        "tiles_per_sec": 8.2
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 2.1,
+        "tiles_per_sec": 4.2
+      },
+      "hang_from_beam": {
+        "u_per_tick": 1.1857,
+        "tiles_per_sec": 2.37
+      },
+      "climb_pole_up": {
+        "u_per_tick": 2.894,
+        "tiles_per_sec": 5.79
+      },
+      "corridor_climb": {
+        "u_per_tick": 2.6321,
+        "tiles_per_sec": 5.26
+      }
+    },
+    "slugpup": {
+      "stand_walk": {
+        "u_per_tick": 3.28,
+        "tiles_per_sec": 6.56
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 1.68,
+        "tiles_per_sec": 3.36
+      },
+      "hang_from_beam": {
+        "u_per_tick": 0.8862,
+        "tiles_per_sec": 1.77
+      },
+      "climb_pole_up": {
+        "u_per_tick": 2.4952,
+        "tiles_per_sec": 4.99
+      },
+      "corridor_climb": {
+        "u_per_tick": 2.1057,
+        "tiles_per_sec": 4.21
+      }
+    },
+    "malnourished": {
+      "stand_walk": {
+        "u_per_tick": 3.5875,
+        "tiles_per_sec": 7.17
+      },
+      "crawl": {
+        "u_per_tick": 2.5,
+        "tiles_per_sec": 5.0
+      },
+      "stand_on_beam": {
+        "u_per_tick": 1.8375,
+        "tiles_per_sec": 3.67
+      },
+      "hang_from_beam": {
+        "u_per_tick": 0.8862,
+        "tiles_per_sec": 1.77
+      },
+      "climb_pole_up": {
+        "u_per_tick": 2.4952,
+        "tiles_per_sec": 4.99
+      },
+      "corridor_climb": {
+        "u_per_tick": 2.2636,
+        "tiles_per_sec": 4.53
+      }
+    }
+  },
+  "fall_thresholds": {
+    "white": {
+      "roll_trigger_12": {
+        "threshold_speed": 12.0,
+        "ticks": 14,
+        "seconds": 0.35,
+        "drop_u": 94.0,
+        "drop_tiles": 4.7,
+        "impact_speed": 12.506
+      },
+      "stun_threshold": {
+        "threshold_speed": 35.0,
+        "ticks": 40,
+        "seconds": 1.0,
+        "drop_u": 727.77,
+        "drop_tiles": 36.39,
+        "impact_speed": 35.272
+      },
+      "death_threshold": {
+        "threshold_speed": 60.0,
+        "ticks": 70,
+        "seconds": 1.75,
+        "drop_u": 2183.74,
+        "drop_tiles": 109.19,
+        "impact_speed": 60.814
+      }
+    },
+    "gourmand": {
+      "roll_trigger_12": {
+        "threshold_speed": 12.0,
+        "ticks": 14,
+        "seconds": 0.35,
+        "drop_u": 94.0,
+        "drop_tiles": 4.7,
+        "impact_speed": 12.506
+      },
+      "stun_threshold": {
+        "threshold_speed": 40.0,
+        "ticks": 46,
+        "seconds": 1.15,
+        "drop_u": 957.51,
+        "drop_tiles": 47.88,
+        "impact_speed": 40.442
+      },
+      "death_threshold": {
+        "threshold_speed": 80.0,
+        "ticks": 94,
+        "seconds": 2.35,
+        "drop_u": 3892.84,
+        "drop_tiles": 194.64,
+        "impact_speed": 80.703
+      }
+    }
+  },
+  "cases": [
+    {
+      "template_id": "stand_tap_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 5,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_STAND",
+      "end_tile": [
+        0,
+        0
+      ],
+      "peak_foot_clr_u": 5.088,
+      "peak_head_clr_u": 21.088,
+      "peak_head_center_u": 30.088,
+      "cm_dx_u": 0.0,
+      "cm_dx_tiles": 0.0,
+      "cm_dy_u": 3.9875,
+      "cm_dy_tiles": 0.1994,
+      "impact_speed_u": 5.0,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 2,
+        "oneway_floor_sensitive_tiles": 0,
+        "hazard_exposure_tiles": 3,
+        "tangent_contact_tiles": 1,
+        "clearance_padded_tiles": 2
+      },
+      "file": "stand_tap_white.json"
+    },
+    {
+      "template_id": "stand_hold_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 20,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_STAND",
+      "end_tile": [
+        0,
+        0
+      ],
+      "peak_foot_clr_u": 37.3393,
+      "peak_head_clr_u": 53.3393,
+      "peak_head_center_u": 62.3393,
+      "cm_dx_u": 0.0,
+      "cm_dx_tiles": 0.0,
+      "cm_dy_u": 1.8915,
+      "cm_dy_tiles": 0.0946,
+      "impact_speed_u": 11.7458,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 4,
+        "oneway_floor_sensitive_tiles": 9,
+        "hazard_exposure_tiles": 5,
+        "tangent_contact_tiles": 1,
+        "clearance_padded_tiles": 4
+      },
+      "file": "stand_hold_white.json"
+    },
+    {
+      "template_id": "stand_run_jump_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 20,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_STAND",
+      "end_tile": [
+        4,
+        0
+      ],
+      "peak_foot_clr_u": 37.3393,
+      "peak_head_clr_u": 53.3393,
+      "peak_head_center_u": 62.3393,
+      "cm_dx_u": 83.6644,
+      "cm_dx_tiles": 4.1832,
+      "cm_dy_u": 1.8915,
+      "cm_dy_tiles": 0.0946,
+      "impact_speed_u": 11.7458,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 19,
+        "oneway_floor_sensitive_tiles": 13,
+        "hazard_exposure_tiles": 20,
+        "tangent_contact_tiles": 1,
+        "clearance_padded_tiles": 20
+      },
+      "file": "stand_run_jump_white.json"
+    },
+    {
+      "template_id": "stand_run_jump_red",
+      "profile_id": "red",
+      "environment": "flat_floor",
+      "end_tick": 20,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_STAND",
+      "end_tile": [
+        5,
+        0
+      ],
+      "peak_foot_clr_u": 37.3393,
+      "peak_head_clr_u": 53.3393,
+      "peak_head_center_u": 62.3393,
+      "cm_dx_u": 100.3972,
+      "cm_dx_tiles": 5.0199,
+      "cm_dy_u": 1.8915,
+      "cm_dy_tiles": 0.0946,
+      "impact_speed_u": 11.7458,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 20,
+        "oneway_floor_sensitive_tiles": 17,
+        "hazard_exposure_tiles": 21,
+        "tangent_contact_tiles": 1,
+        "clearance_padded_tiles": 20
+      },
+      "file": "stand_run_jump_red.json"
+    },
+    {
+      "template_id": "stand_run_jump_rivulet",
+      "profile_id": "rivulet",
+      "environment": "flat_floor",
+      "end_tick": 25,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_STAND",
+      "end_tile": [
+        9,
+        0
+      ],
+      "peak_foot_clr_u": 61.0859,
+      "peak_head_clr_u": 77.0859,
+      "peak_head_center_u": 86.0859,
+      "cm_dx_u": 183.0906,
+      "cm_dx_tiles": 9.1545,
+      "cm_dy_u": 0.5184,
+      "cm_dy_tiles": 0.0259,
+      "impact_speed_u": 14.243,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 35,
+        "oneway_floor_sensitive_tiles": 19,
+        "hazard_exposure_tiles": 36,
+        "tangent_contact_tiles": 1,
+        "clearance_padded_tiles": 36
+      },
+      "file": "stand_run_jump_rivulet.json"
+    },
+    {
+      "template_id": "stand_run_jump_malnourished",
+      "profile_id": "malnourished",
+      "environment": "flat_floor",
+      "end_tick": 20,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_STAND",
+      "end_tile": [
+        4,
+        0
+      ],
+      "peak_foot_clr_u": 37.3393,
+      "peak_head_clr_u": 53.3393,
+      "peak_head_center_u": 62.3393,
+      "cm_dx_u": 73.2063,
+      "cm_dx_tiles": 3.6603,
+      "cm_dy_u": 1.8915,
+      "cm_dy_tiles": 0.0946,
+      "impact_speed_u": 11.7458,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 17,
+        "oneway_floor_sensitive_tiles": 17,
+        "hazard_exposure_tiles": 18,
+        "tangent_contact_tiles": 1,
+        "clearance_padded_tiles": 17
+      },
+      "file": "stand_run_jump_malnourished.json"
+    },
+    {
+      "template_id": "stand_run_jump_slugpup",
+      "profile_id": "slugpup",
+      "environment": "flat_floor",
+      "end_tick": 17,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_STAND",
+      "end_tile": [
+        3,
+        0
+      ],
+      "peak_foot_clr_u": 26.8467,
+      "peak_head_clr_u": 37.8467,
+      "peak_head_center_u": 46.8467,
+      "cm_dx_u": 56.8586,
+      "cm_dx_tiles": 2.8429,
+      "cm_dy_u": 1.7566,
+      "cm_dy_tiles": 0.0878,
+      "impact_speed_u": 10.5455,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 12,
+        "oneway_floor_sensitive_tiles": 4,
+        "hazard_exposure_tiles": 13,
+        "tangent_contact_tiles": 1,
+        "clearance_padded_tiles": 12
+      },
+      "file": "stand_run_jump_slugpup.json"
+    },
+    {
+      "template_id": "crouch_jump_up_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 18,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        1,
+        0
+      ],
+      "peak_foot_clr_u": 27.1302,
+      "peak_head_clr_u": 42.7112,
+      "peak_head_center_u": 51.7112,
+      "cm_dx_u": 0.0,
+      "cm_dx_tiles": 0.0,
+      "cm_dy_u": 3.8904,
+      "cm_dy_tiles": 0.1945,
+      "impact_speed_u": 6.9109,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 8,
+        "oneway_floor_sensitive_tiles": 8,
+        "hazard_exposure_tiles": 10,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 8
+      },
+      "file": "crouch_jump_up_white.json"
+    },
+    {
+      "template_id": "crouch_jump_fwd_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 15,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        4,
+        0
+      ],
+      "peak_foot_clr_u": 23.1863,
+      "peak_head_clr_u": 21.4929,
+      "peak_head_center_u": 30.4929,
+      "cm_dx_u": 56.7096,
+      "cm_dx_tiles": 2.8355,
+      "cm_dy_u": 1.1795,
+      "cm_dy_tiles": 0.059,
+      "impact_speed_u": 6.4992,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 10,
+        "oneway_floor_sensitive_tiles": 11,
+        "hazard_exposure_tiles": 12,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 10
+      },
+      "file": "crouch_jump_fwd_white.json"
+    },
+    {
+      "template_id": "pounce_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 15,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        8,
+        0
+      ],
+      "peak_foot_clr_u": 23.339,
+      "peak_head_clr_u": 21.3699,
+      "peak_head_center_u": 30.3699,
+      "cm_dx_u": 133.925,
+      "cm_dx_tiles": 6.6963,
+      "cm_dy_u": 1.3777,
+      "cm_dy_tiles": 0.0689,
+      "impact_speed_u": 6.5423,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 16,
+        "oneway_floor_sensitive_tiles": 11,
+        "hazard_exposure_tiles": 18,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 17
+      },
+      "file": "pounce_white.json"
+    },
+    {
+      "template_id": "pounce_rivulet",
+      "profile_id": "rivulet",
+      "environment": "flat_floor",
+      "end_tick": 15,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        10,
+        0
+      ],
+      "peak_foot_clr_u": 23.339,
+      "peak_head_clr_u": 21.3699,
+      "peak_head_center_u": 30.3699,
+      "cm_dx_u": 178.5667,
+      "cm_dx_tiles": 8.9283,
+      "cm_dy_u": 1.3777,
+      "cm_dy_tiles": 0.0689,
+      "impact_speed_u": 6.5423,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 20,
+        "oneway_floor_sensitive_tiles": 11,
+        "hazard_exposure_tiles": 22,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 21
+      },
+      "file": "pounce_rivulet.json"
+    },
+    {
+      "template_id": "pounce_slugpup",
+      "profile_id": "slugpup",
+      "environment": "flat_floor",
+      "end_tick": 15,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        5,
+        0
+      ],
+      "peak_foot_clr_u": 23.5084,
+      "peak_head_clr_u": 21.2029,
+      "peak_head_center_u": 30.2029,
+      "cm_dx_u": 81.8431,
+      "cm_dx_tiles": 4.0922,
+      "cm_dy_u": 1.3674,
+      "cm_dy_tiles": 0.0684,
+      "impact_speed_u": 6.4942,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 11,
+        "oneway_floor_sensitive_tiles": 9,
+        "hazard_exposure_tiles": 13,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 12
+      },
+      "file": "pounce_slugpup.json"
+    },
+    {
+      "template_id": "pounce_pain_cc",
+      "profile_id": "sofanthiel_cc_pain",
+      "environment": "flat_floor",
+      "end_tick": 15,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        4,
+        0
+      ],
+      "peak_foot_clr_u": 23.2613,
+      "peak_head_clr_u": 21.4286,
+      "peak_head_center_u": 30.4286,
+      "cm_dx_u": 58.9664,
+      "cm_dx_tiles": 2.9483,
+      "cm_dy_u": 1.2493,
+      "cm_dy_tiles": 0.0625,
+      "impact_speed_u": 6.5068,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 10,
+        "oneway_floor_sensitive_tiles": 14,
+        "hazard_exposure_tiles": 12,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 10
+      },
+      "file": "pounce_pain_cc.json"
+    },
+    {
+      "template_id": "pounce_upright_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 13,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_STAND",
+      "end_tile": [
+        6,
+        0
+      ],
+      "peak_foot_clr_u": 14.3578,
+      "peak_head_clr_u": 30.0804,
+      "peak_head_center_u": 39.0804,
+      "cm_dx_u": 116.1843,
+      "cm_dx_tiles": 5.8092,
+      "cm_dy_u": 10.7901,
+      "cm_dy_tiles": 0.5395,
+      "impact_speed_u": 8.307,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 21,
+        "oneway_floor_sensitive_tiles": 6,
+        "hazard_exposure_tiles": 22,
+        "tangent_contact_tiles": 1,
+        "clearance_padded_tiles": 21
+      },
+      "file": "pounce_upright_white.json"
+    },
+    {
+      "template_id": "pounce_1throw_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 14,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        8,
+        0
+      ],
+      "peak_foot_clr_u": 30.3139,
+      "peak_head_clr_u": 14.6414,
+      "peak_head_center_u": 23.6414,
+      "cm_dx_u": 152.85,
+      "cm_dx_tiles": 7.6425,
+      "cm_dy_u": 6.3454,
+      "cm_dy_tiles": 0.3173,
+      "impact_speed_u": 4.8955,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 25,
+        "oneway_floor_sensitive_tiles": 6,
+        "hazard_exposure_tiles": 27,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 25
+      },
+      "file": "pounce_1throw_white.json"
+    },
+    {
+      "template_id": "pounce_2throw_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 14,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        9,
+        0
+      ],
+      "peak_foot_clr_u": 31.1304,
+      "peak_head_clr_u": 13.4478,
+      "peak_head_center_u": 22.4478,
+      "cm_dx_u": 180.6409,
+      "cm_dx_tiles": 9.032,
+      "cm_dy_u": 5.1204,
+      "cm_dy_tiles": 0.256,
+      "impact_speed_u": 4.3277,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 28,
+        "oneway_floor_sensitive_tiles": 10,
+        "hazard_exposure_tiles": 30,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 28
+      },
+      "file": "pounce_2throw_white.json"
+    },
+    {
+      "template_id": "stand_run_1throw_white",
+      "profile_id": "white",
+      "environment": "flat_floor",
+      "end_tick": 20,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_STAND",
+      "end_tile": [
+        7,
+        0
+      ],
+      "peak_foot_clr_u": 37.3449,
+      "peak_head_clr_u": 53.3337,
+      "peak_head_center_u": 62.3337,
+      "cm_dx_u": 132.0138,
+      "cm_dx_tiles": 6.6007,
+      "cm_dy_u": 1.8911,
+      "cm_dy_tiles": 0.0946,
+      "impact_speed_u": 11.7474,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 25,
+        "oneway_floor_sensitive_tiles": 14,
+        "hazard_exposure_tiles": 26,
+        "tangent_contact_tiles": 1,
+        "clearance_padded_tiles": 25
+      },
+      "file": "stand_run_1throw_white.json"
+    },
+    {
+      "template_id": "pounce_drop3t_white",
+      "profile_id": "white",
+      "environment": "step_drop",
+      "end_tick": 21,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        10,
+        -3
+      ],
+      "peak_foot_clr_u": 23.339,
+      "peak_head_clr_u": 21.3699,
+      "peak_head_center_u": 30.3699,
+      "cm_dx_u": 186.9348,
+      "cm_dx_tiles": 9.3467,
+      "cm_dy_u": -55.1324,
+      "cm_dy_tiles": -2.7566,
+      "impact_speed_u": 11.7915,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 27,
+        "oneway_floor_sensitive_tiles": 22,
+        "hazard_exposure_tiles": 29,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 27
+      },
+      "file": "pounce_drop3t_white.json"
+    },
+    {
+      "template_id": "pounce_drop3t_1throw_white",
+      "profile_id": "white",
+      "environment": "step_drop",
+      "end_tick": 22,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        12,
+        -3
+      ],
+      "peak_foot_clr_u": 30.3139,
+      "peak_head_clr_u": 14.6414,
+      "peak_head_center_u": 23.6414,
+      "cm_dx_u": 239.2364,
+      "cm_dx_tiles": 11.9618,
+      "cm_dy_u": -60.0,
+      "cm_dy_tiles": -3.0,
+      "impact_speed_u": 13.3728,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 41,
+        "oneway_floor_sensitive_tiles": 20,
+        "hazard_exposure_tiles": 43,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 42
+      },
+      "file": "pounce_drop3t_1throw_white.json"
+    },
+    {
+      "template_id": "pounce_drop3t_2throw_white",
+      "profile_id": "white",
+      "environment": "step_drop",
+      "end_tick": 22,
+      "termination_type": "LAND_GROUND",
+      "end_pose": "GROUND_CRAWL",
+      "end_tile": [
+        15,
+        -3
+      ],
+      "peak_foot_clr_u": 31.1304,
+      "peak_head_clr_u": 13.4478,
+      "peak_head_center_u": 22.4478,
+      "cm_dx_u": 282.7339,
+      "cm_dx_tiles": 14.1367,
+      "cm_dy_u": -60.0,
+      "cm_dy_tiles": -3.0,
+      "impact_speed_u": 13.4366,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 44,
+        "oneway_floor_sensitive_tiles": 25,
+        "hazard_exposure_tiles": 46,
+        "tangent_contact_tiles": 2,
+        "clearance_padded_tiles": 46
+      },
+      "file": "pounce_drop3t_2throw_white.json"
+    },
+    {
+      "template_id": "wall_jump_chimney_2t_white",
+      "profile_id": "white",
+      "environment": "chimney",
+      "end_tick": 5,
+      "termination_type": "CATCH_WALL_R",
+      "end_pose": "WALL_R",
+      "end_tile": [
+        1,
+        1
+      ],
+      "peak_foot_clr_u": 23.9259,
+      "peak_head_clr_u": 39.9123,
+      "peak_head_center_u": 48.9123,
+      "cm_dx_u": 23.0,
+      "cm_dx_tiles": 1.15,
+      "cm_dy_u": 23.9191,
+      "cm_dy_tiles": 1.196,
+      "impact_speed_u": 0.0,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 6,
+        "oneway_floor_sensitive_tiles": 0,
+        "hazard_exposure_tiles": 10,
+        "tangent_contact_tiles": 4,
+        "clearance_padded_tiles": 7
+      },
+      "file": "wall_jump_chimney_2t_white.json"
+    },
+    {
+      "template_id": "wall_jump_chimney_3t_white",
+      "profile_id": "white",
+      "environment": "chimney",
+      "end_tick": 8,
+      "termination_type": "CATCH_WALL_R",
+      "end_pose": "WALL_R",
+      "end_tile": [
+        2,
+        1
+      ],
+      "peak_foot_clr_u": 27.4452,
+      "peak_head_clr_u": 43.4316,
+      "peak_head_center_u": 52.4316,
+      "cm_dx_u": 43.0,
+      "cm_dx_tiles": 2.15,
+      "cm_dy_u": 27.4384,
+      "cm_dy_tiles": 1.3719,
+      "impact_speed_u": 0.0,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 9,
+        "oneway_floor_sensitive_tiles": 0,
+        "hazard_exposure_tiles": 13,
+        "tangent_contact_tiles": 4,
+        "clearance_padded_tiles": 11
+      },
+      "file": "wall_jump_chimney_3t_white.json"
+    },
+    {
+      "template_id": "wall_jump_chimney_4t_white",
+      "profile_id": "white",
+      "environment": "chimney",
+      "end_tick": 12,
+      "termination_type": "CATCH_WALL_R",
+      "end_pose": "WALL_R",
+      "end_tile": [
+        3,
+        1
+      ],
+      "peak_foot_clr_u": 27.4425,
+      "peak_head_clr_u": 43.4344,
+      "peak_head_center_u": 52.4344,
+      "cm_dx_u": 63.0,
+      "cm_dx_tiles": 3.15,
+      "cm_dy_u": 19.5438,
+      "cm_dy_tiles": 0.9772,
+      "impact_speed_u": 0.0,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 13,
+        "oneway_floor_sensitive_tiles": 1,
+        "hazard_exposure_tiles": 17,
+        "tangent_contact_tiles": 4,
+        "clearance_padded_tiles": 15
+      },
+      "file": "wall_jump_chimney_4t_white.json"
+    },
+    {
+      "template_id": "wall_jump_chimney_5t_white",
+      "profile_id": "white",
+      "environment": "chimney",
+      "end_tick": 16,
+      "termination_type": "CATCH_WALL_R",
+      "end_pose": "WALL_R",
+      "end_tile": [
+        4,
+        0
+      ],
+      "peak_foot_clr_u": 27.4425,
+      "peak_head_clr_u": 43.4344,
+      "peak_head_center_u": 52.4344,
+      "cm_dx_u": 83.0,
+      "cm_dx_tiles": 4.15,
+      "cm_dy_u": -2.6833,
+      "cm_dy_tiles": -0.1342,
+      "impact_speed_u": 0.0,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 17,
+        "oneway_floor_sensitive_tiles": 7,
+        "hazard_exposure_tiles": 21,
+        "tangent_contact_tiles": 4,
+        "clearance_padded_tiles": 19
+      },
+      "file": "wall_jump_chimney_5t_white.json"
+    },
+    {
+      "template_id": "wall_jump_chimney_5t_rivulet",
+      "profile_id": "rivulet",
+      "environment": "chimney",
+      "end_tick": 11,
+      "termination_type": "CATCH_WALL_R",
+      "end_pose": "WALL_R",
+      "end_tile": [
+        4,
+        3
+      ],
+      "peak_foot_clr_u": 61.7487,
+      "peak_head_clr_u": 77.7352,
+      "peak_head_center_u": 86.7352,
+      "cm_dx_u": 83.0,
+      "cm_dx_tiles": 4.15,
+      "cm_dy_u": 61.742,
+      "cm_dy_tiles": 3.0871,
+      "impact_speed_u": 0.0,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 17,
+        "oneway_floor_sensitive_tiles": 2,
+        "hazard_exposure_tiles": 21,
+        "tangent_contact_tiles": 4,
+        "clearance_padded_tiles": 18
+      },
+      "file": "wall_jump_chimney_5t_rivulet.json"
+    },
+    {
+      "template_id": "wall_jump_chimney_8t_rivulet",
+      "profile_id": "rivulet",
+      "environment": "chimney",
+      "end_tick": 18,
+      "termination_type": "CATCH_WALL_R",
+      "end_pose": "WALL_R",
+      "end_tile": [
+        7,
+        2
+      ],
+      "peak_foot_clr_u": 62.1822,
+      "peak_head_clr_u": 78.1773,
+      "peak_head_center_u": 87.1773,
+      "cm_dx_u": 142.6881,
+      "cm_dx_tiles": 7.1344,
+      "cm_dy_u": 45.9474,
+      "cm_dy_tiles": 2.2974,
+      "impact_speed_u": 0.0,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 26,
+        "oneway_floor_sensitive_tiles": 7,
+        "hazard_exposure_tiles": 30,
+        "tangent_contact_tiles": 4,
+        "clearance_padded_tiles": 26
+      },
+      "file": "wall_jump_chimney_8t_rivulet.json"
+    },
+    {
+      "template_id": "wall_jump_single_holdback_white",
+      "profile_id": "white",
+      "environment": "chimney",
+      "end_tick": 29,
+      "termination_type": "RETURN_WALL_L",
+      "end_pose": "WALL_L",
+      "end_tile": [
+        0,
+        -9
+      ],
+      "peak_foot_clr_u": 27.4425,
+      "peak_head_clr_u": 43.4344,
+      "peak_head_center_u": 52.4344,
+      "cm_dx_u": 0.0,
+      "cm_dx_tiles": 0.0,
+      "cm_dy_u": -173.2149,
+      "cm_dy_tiles": -8.6607,
+      "impact_speed_u": 0.0,
+      "stun_risk": false,
+      "lethal": false,
+      "mask_counts": {
+        "must_be_non_solid_tiles": 33,
+        "oneway_floor_sensitive_tiles": 27,
+        "hazard_exposure_tiles": 37,
+        "tangent_contact_tiles": 4,
+        "clearance_padded_tiles": 35
+      },
+      "file": "wall_jump_single_holdback_white.json"
+    }
+  ]
+}

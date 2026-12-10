@@ -1,0 +1,349 @@
+{
+  "model_tier": "two_chunk_discrete_idealized_sim",
+  "template_id": "stand_tap_white",
+  "profile_id": "white",
+  "environment": {
+    "name": "flat_floor",
+    "kind": "flat_floor"
+  },
+  "initial_state": {
+    "datum": "local_floor_top_y0",
+    "start_pose": "GROUND_STAND",
+    "pre_impulse_p0": [
+      10.0,
+      25.0
+    ],
+    "pre_impulse_p1": [
+      10.0,
+      8.0
+    ],
+    "pre_impulse_v0": [
+      0.0,
+      0.0
+    ],
+    "pre_impulse_v1": [
+      0.0,
+      0.0
+    ],
+    "standing": true,
+    "chunk_distance": 17.0
+  },
+  "control_sequence": [
+    {
+      "tick": 0,
+      "x": 0,
+      "y": 0,
+      "jmp": true,
+      "throw_count": 0
+    },
+    {
+      "tick": 1,
+      "x": 0,
+      "y": 0,
+      "jmp": false,
+      "throw_count": 0
+    },
+    {
+      "tick": 2,
+      "x": 0,
+      "y": 0,
+      "jmp": false,
+      "throw_count": 0
+    },
+    {
+      "tick": 3,
+      "x": 0,
+      "y": 0,
+      "jmp": false,
+      "throw_count": 0
+    },
+    {
+      "tick": 4,
+      "x": 0,
+      "y": 0,
+      "jmp": false,
+      "throw_count": 0
+    },
+    {
+      "tick": 5,
+      "x": 0,
+      "y": 0,
+      "jmp": false,
+      "throw_count": 0
+    }
+  ],
+  "frames": [
+    {
+      "tick": 0,
+      "p0": [
+        10.0,
+        25.0
+      ],
+      "p1": [
+        10.0,
+        8.0
+      ],
+      "v0": [
+        0.0,
+        4.0
+      ],
+      "v1": [
+        0.0,
+        3.0
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 8.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        -1
+      ],
+      "cp1": [
+        0,
+        -1
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": true,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 1,
+      "p0": [
+        10.0,
+        27.5974
+      ],
+      "p1": [
+        10.0,
+        10.5974
+      ],
+      "v0": [
+        0.0,
+        6.597399999999999
+      ],
+      "v1": [
+        0.0,
+        -1.4025999999999987
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": false,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 2,
+      "p0": [
+        10.0,
+        29.2931026
+      ],
+      "p1": [
+        10.0,
+        12.293102600000001
+      ],
+      "v0": [
+        0.0,
+        5.6957026
+      ],
+      "v1": [
+        0.0,
+        -2.3042974
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": false,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 3,
+      "p0": [
+        10.0,
+        30.0880094974
+      ],
+      "p1": [
+        10.0,
+        13.088009497400003
+      ],
+      "v0": [
+        0.0,
+        4.794906897399997
+      ],
+      "v1": [
+        0.0,
+        -3.2050931025999976
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": false,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 4,
+      "p0": [
+        10.0,
+        29.983021487902604
+      ],
+      "p1": [
+        10.0,
+        12.983021487902603
+      ],
+      "v0": [
+        0.0,
+        3.8950119905026
+      ],
+      "v1": [
+        0.0,
+        -4.104988009497401
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        0
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": false,
+      "ctrl_throw": 0
+    },
+    {
+      "tick": 5,
+      "p0": [
+        10.0,
+        28.98751923320735
+      ],
+      "p1": [
+        10.0,
+        11.987519233207351
+      ],
+      "v0": [
+        0.0,
+        -0.9955022546952534
+      ],
+      "v1": [
+        0.0,
+        3.987519233207351
+      ],
+      "standing": true,
+      "go_through_floors": false,
+      "jump_boost": 0.0,
+      "jump_stun": 0,
+      "cp0": [
+        0,
+        0
+      ],
+      "cp1": [
+        0,
+        -1
+      ],
+      "ctrl_x": 0,
+      "ctrl_y": 0,
+      "ctrl_jmp": false,
+      "ctrl_throw": 0
+    }
+  ],
+  "candidate_endpoint": {
+    "template_id": "stand_tap_white",
+    "profile_id": "white",
+    "end_tick": 5,
+    "end_tx": 0,
+    "end_ty": 0,
+    "end_pose": "GROUND_STAND",
+    "termination_type": "LAND_GROUND",
+    "cm_dx_u": 0.0,
+    "cm_dx_tiles": 0.0,
+    "cm_dy_u": 3.9875,
+    "cm_dy_tiles": 0.1994,
+    "peak_foot_clr_u": 5.088,
+    "peak_head_clr_u": 21.088,
+    "peak_head_center_u": 30.088,
+    "impact_speed_u": 5.0,
+    "stun_risk": false,
+    "lethal": false,
+    "swept_masks": {
+      "must_be_non_solid_tiles": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "oneway_floor_sensitive_tiles": [],
+      "hazard_exposure_tiles": [
+        [
+          0,
+          -1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "tangent_contact_tiles": [
+        [
+          0,
+          -1
+        ]
+      ],
+      "clearance_padded_tiles": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ]
+    }
+  }
+}

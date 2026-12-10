@@ -12,10 +12,25 @@
 
 | 标签 | 含义 | 主要依据 |
 | --- | --- | --- |
-| **`[源码确认]`** | 直接提取自本机 Rain World v1.11.8 (`Assembly-CSharp.dll`) 反编译源码 | [api-Player.cs](../runtime/research/phase3/api-Player.cs)、[api-BodyChunk.cs](../runtime/research/phase3/api-BodyChunk.cs)、[api-PhysicalObject.cs](../runtime/research/phase3/api-PhysicalObject.cs)、[api-Creature.cs](../runtime/research/phase3/api-Creature.cs)、[api-Room.cs](../runtime/research/phase2/api-Room.cs)、[api-SlugcatStats.cs](../runtime/research/phase2/api-SlugcatStats.cs)、[api-ShortcutHandler.cs](../runtime/research/phase2/api-ShortcutHandler.cs)、[api-RainWorldGame.cs](../runtime/research/phase3/api-RainWorldGame.cs) |
-| **`[数值仿真推导]`** | 严格按源码逐 tick 离散物理方程（双体块 + 弹簧约束 + 地形碰撞）数值积分得到 | 基于上述源码常量与更新顺序编写离散积分脚本验证 |
+| **`[源码确认]`** | 直接提取自本机 Rain World v1.11.8 (`Assembly-CSharp.dll`) 反编译源码（反编译副本仅保留在 Git 忽略的本地 `runtime/research/`，不随仓库分发） | `runtime/research/phase3/api-Player.cs`、`api-BodyChunk.cs`、`api-PhysicalObject.cs`、`api-Creature.cs`、`api-RainWorldGame.cs`；`runtime/research/phase2/api-Room.cs`、`api-SlugcatStats.cs`、`api-ShortcutHandler.cs` |
+| **`[数值仿真推导]`** | 严格按源码逐 tick 离散物理方程（双体块 + 弹簧约束 + 地形碰撞）数值积分得到，可在无游戏环境下完整复现 | [research/movement/sim.py](../research/movement/sim.py)、[export_trajectories.py](../research/movement/export_trajectories.py) 及 [summary.json](../research/movement/trajectories/summary.json) |
 | **`[社区参考]`** | 来自 Rain World 官方 Wiki (Miraheze)、Rain World Movement Guide 及 RW Tech Wiki 的术语与定性对照 | 在对应条目处显式说明其与源码数值/条件的映射关系 |
 | **`[待实测]`** | 静态读码尚无法完全封闭定量的边界项（如特殊曲面房间、水陆阻力折减、未反编译物品子类、Remix 运行时开关） | 汇总于第 7 节验证清单 |
+
+### 1.1 三类模型层级与复现说明（严禁混淆）
+
+1. **真实游戏物理（In-Game Runtime Physics）**：指完整 `Unity` + `RainWorldGame` + `Room` + `TerrainManager` + 生物与动态道具交互的实机运行态。**本阶段尚未开展游戏内实机录包对照，任何标为 `[数值仿真推导]` 的数据均不得称为实机验证结果。**
+2. **自由空间 / 单平面双体块离散仿真（Two-Chunk Discrete Idealized Sim）**：由独立研究包 [research/movement/](../research/movement/README.md) 实现，严格按源码 40 Hz 更新管线与参数在平地/阶梯/双墙等理想化几何下求解，产出可逐帧核对的理论轨迹与极限参数。
+3. **格域近似运动模板（Grid-Quantized Motion Templates）**：将连续双体块轨迹按 `20 u/tile` 投影为格点起始条件掩码、相对包络、三类扫掠掩码与候选终点，供后续图搜索消费。
+
+**无游戏环境复现命令**（仓库根目录，仅依赖 Python ≥ 3.11 标准库，无需游戏 DLL）：
+
+```sh
+python -S -m research.movement.export_trajectories
+python -S -m research.movement.verify_spec
+```
+
+> **本地源码核查说明**：本仓库遵循项目规则，**不上传游戏 DLL 或完整反编译源码**。具备本地 Rain World 安装与 `runtime/research/` 的开发者可直接按各节标注的类名、方法名与行号核查源码。
 
 ---
 
@@ -30,6 +45,11 @@
   - 格 `(tx, ty)` 覆盖区间 $x \in [20\,tx,\; 20(tx+1))$、$y \in [20\,ty,\; 20(ty+1))$；
   - 格中心为 $(20\,tx + 10,\; 20\,ty + 10)$；
   - 实数坐标转格索引：`tx = int((pos.x + 20) / 20) - 1`（等效向下取整 `floor(pos / 20)`，用于非负及负越界坐标的一致对齐）。
+- **统一局部仿真基准（Datum）**：为消除“地格自身高度 vs 地面上方净空”混用造成的歧义，本文与 [research/movement/](../research/movement/README.md) 统一采用以下局部基准：
+  - $x = 0.0\,\mathrm{u}$ 为起跳格 `tx = 0` 的左边界（格 `tx = 0` 覆盖 $[0, 20)$，中心 $x = 10.0$）；
+  - $y = 0.0\,\mathrm{u}$ 为起跳支持地面的**顶面**：支撑地板格位于 `ty = -1`（$y \in [-20, 0)$），起始站立/匍匐格为 `ty = 0`（$y \in [0, 20)$）。
+  - **换算到具体房间网格**：若房间的实体地板格处于 `room_ty = 0`（地板顶面位于 $y_{\text{room}} = 20.0\,\mathrm{u}$），则任一局部高度 $y_{\text{local}}$ 对应的房间坐标为 $y_{\text{room}} = y_{\text{local}} + 20.0\,\mathrm{u}$（格索引平移 `+1`）。
+  - **净空与中心高度区分**：`foot_clr = max(p1.y) - r1` 与 `head_clr = max(p0.y) - r0` 均指体块**底缘**距支持地面顶面（$y = 0$）的净空高度；而**头块中心**相对地面的高度为 `max(p0.y) = head_clr + r0`。
 - **地形主类型 (`Room.Tile.TerrainType`)**（`api-Room.cs` L58–65；`dataset.py`）：
   - `0 = Air`（空气）
   - `1 = Solid`（实体墙）
@@ -174,7 +194,7 @@ Tick t 开始:
 | **行走 (`Stand`)** | `chunk0 = 4.2 * runspeedFac`, `chunk1 = 4.0 * runspeedFac` (`L9025, L9215`) | `4.100 * runspeedFac` | `8.20 * runspeedFac` | 按上/下键时 `chunk1` 降为 `2.0` (`L9219`)；遭遇 1 格高台阶时自动抬升 `vel.y += 2.0 * g` (`L9237–9242`) |
 | **爬行 (`Crawl`)** | 双体块均为 `2.5`（**不受 `runspeedFac` 影响**，`L9084`） | `2.500` | `5.00` | 按上/下键降为 `1.0`；倒退爬行（未转向）乘 `0.75`；触发 `LedgeCrawl` 可无跳跃跨上 1 格台阶 (`L12206, L7582`) |
 | **站横杆行走 (`StandOnBeam`)** | `2.1 * runspeedFac` (`L7805`) | `2.100` (Default) / `3.249` (Rivulet) | `4.20` (Default) / `6.50` (Rivulet) | `chunk1.vel.x *= 0.5` (`L7799`) 产生额外步态阻尼 |
-| **悬横杆移动 (`HangFromBeam`)** | 不走 `dynamicRunSpeed`；每帧 `chunk0.vel.x *= 0.2; += 1.2 * poleClimbSpeedFac` (`L7636–7642`) | `~1.186` (Default) | `~2.37` (Default) | 速度随 `poleClimbSpeedFac` 线性增长（Rivulet 约 `4.77 t/s`） |
+| **悬横杆移动 (`HangFromBeam`)** | 不走 `dynamicRunSpeed`；每帧 `chunk0.vel.x *= 0.2; += 1.2 * poleClimbSpeedFac` (`L7636–7642`) | `~1.186` (Default) | `~2.37` (Default) | 速度随 `poleClimbSpeedFac` 呈仿射近似线性增长（含 `chunk1` 平均摆动阻力 `-0.25` 偏置：Hunter `3.12 t/s`，Gourmand `1.77 t/s`，Rivulet `4.77 t/s`） |
 | **攀爬竖杆向上 (`ClimbOnBeam`)** | 不走 `dynamicRunSpeed`；`chunk0.vel.y = 0.5*vel + 1.0*poleFac + 1.0 + g`, `chunk1.vel.y -= 1.0 - g` (`L7868–7885`) | `2.894` (Default) | `5.79` (Default) | 向下滑杆：`chunk0.vel.y -= 2.2 * (0.2 + 0.8*g)` (`L7882`)；按住竖杆时可穿单向地板 (`L7905`) |
 | **窄通道攀爬 (`CorridorClimb`)** | `num3 = 1.2 * corridorClimbSpeedFac`，双体块受 `0.75` 阻尼与重力抵消 (`L9512–9566`) | `2.632 * corridorFac` | `5.26 * corridorFac` | 双键斜向乘 `0.4`；倒退持续 >10 tick 乘 `0.6`；遇转角按 Jump 触发 `CorridorTurn`；可竖直无杆向上挤爬（含 Chute Jump `vel.y += 15 / 10`） |
 
@@ -217,17 +237,17 @@ Tick t 开始:
   - **水平发射脉冲 `num5`**：默认 `9.0f` | Rivulet `12.0f` | Slugpup `5.5f` | Inv(CC `PainJumps`) `2.5f`。
   - **直立扑跳（Upright Pounce）** `[源码确认 + 社区参考]`：起跳后按下 `Up`（`input.y == 1`）将 `standing` 设为 `true`（`L12227`），`UpdateBodyMode` 立即施加 `+4 / -4` 偶力抬高 `chunk0`，牺牲足部净空与水平距离以换取更高的头部抓杆/抓缘高度。
 
-**平地（无落差）数值仿真标定表** `[数值仿真推导]`：
+**平地（支撑地面顶面 $y = 0$）数值仿真标定表** `[数值仿真推导]`（逐 tick 轨迹见 `research/movement/trajectories/`）：
 
-| 动作模板（White 默认基准） | 滞空帧数 (`ticks`) | 足底净空高 `foot_clr` | 头部净空高 `head_clr` | 平地水平射程 `dist_cm` | 说明 |
-| --- | ---: | ---: | ---: | ---: | --- |
-| 原地站跳 · 点按 (`StandTap`) | `5` | `5.1 u` (`0.25 t`) | `21.1 u` (`1.05 t`) | `0.0 t` | 无 `jumpBoost` 续跳 |
-| 原地站跳 · 长按 (`StandHold`) | `20` | `37.3 u` (`1.87 t`) | `53.3 u` (`2.67 t`) | `0.0 t` | `chunk0` 中心峰值达起跳地面上方 `62.3 u`（可触及 +3 格上空横杆与 +3 格高墙抓缘） |
-| 助跑站跳 · 长按 (`StandRunJump`) | `20` | `37.3 u` (`1.87 t`) | `53.3 u` (`2.67 t`) | `83.7 u` (`4.18 t`) | 初速 `vx = 4.2/4.0`；Hunter 等 (`1.2×`) 达 `5.02 t`；Rivulet 达 `9.15 t`（`foot_clr = 3.05 t`） |
-| 蹲跳向上 (`CrouchJumpUp`) | `18` | `27.1 u` (`1.36 t`) | `42.7 u` (`2.14 t`) | `0.0 t` | 因 `chunk0.vel.y` 获额外 `+3` 共 `+6`，高于普通前蹲跳 |
-| 普通蹲跳向前 (`CrouchJumpFwd`) | `15` | `23.2 u` (`1.16 t`) | `21.5 u` (`1.07 t`) | `56.7 u` (`2.84 t`) | `num5 = 1.5` |
-| 蓄力扑跳 (`Pounce`, 默认) | `15` | `23.3 u` (`1.17 t`) | `21.4 u` (`1.07 t`) | `133.9 u` (`6.70 t`) | Rivulet `8.93 t`；Slugpup `4.09 t` |
-| 直立蓄力扑跳 (`PounceUpright`) | `13` | `14.4 u` (`0.72 t`) | `30.1 u` (`1.50 t`) | `116.2 u` (`5.81 t`) | 抬高头块 `+8.7 u`，缩短滞空至 `13` ticks |
+| 动作模板（White 默认基准） | 滞空帧数 (`ticks`) | 足底净空高 `foot_clr` | 头底净空高 `head_clr` | 头块中心峰值（相对地面） | 平地水平射程 `dist_cm` | 说明 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 原地站跳 · 点按 (`StandTap`) | `5` | `5.1 u` (`0.25 t`) | `21.1 u` (`1.05 t`) | `30.1 u` (`1.50 t`) | `0.0 t` | 无 `jumpBoost` 续跳；见 `stand_tap_white.json` |
+| 原地站跳 · 长按 (`StandHold`) | `20` | `37.3 u` (`1.87 t`) | `53.3 u` (`2.67 t`) | **`62.3 u` (`3.12 t`)** | `0.0 t` | `62.3 u` 进入相对地面上方第 `+3` 格（若地板为 `room_ty=0`，房间坐标达 `82.3 u` 进入 `room_ty=4`），可抓 +3 格上空横杆与 +3 格墙抓缘；见 `stand_hold_white.json` |
+| 助跑站跳 · 长按 (`StandRunJump`) | `20` | `37.3 u` (`1.87 t`) | `53.3 u` (`2.67 t`) | `62.3 u` (`3.12 t`) | `83.7 u` (`4.18 t`) | 初速 `vx = 4.2/4.0`；Hunter 等 (`1.2×`) `5.02 t`；Malnourished `3.66 t`；Slugpup (`0.8×`, `d=12`, `jumpBoost=7`) `2.84 t` (`foot_clr=1.34 t`)；Rivulet `9.15 t` (`foot_clr=3.05 t`, `head_center=86.1 u`) |
+| 蹲跳向上 (`CrouchJumpUp`) | `18` | `27.1 u` (`1.36 t`) | `42.7 u` (`2.14 t`) | `51.7 u` (`2.59 t`) | `0.0 t` | 因 `chunk0.vel.y` 获额外 `+3` 共 `+6`，高于普通前蹲跳 |
+| 普通蹲跳向前 (`CrouchJumpFwd`) | `15` | `23.2 u` (`1.16 t`) | `21.5 u` (`1.07 t`) | `30.5 u` (`1.53 t`) | `56.7 u` (`2.84 t`) | `num5 = 1.5` |
+| 蓄力扑跳 (`Pounce`, 默认) | `15` | `23.3 u` (`1.17 t`) | `21.4 u` (`1.07 t`) | `30.4 u` (`1.52 t`) | `133.9 u` (`6.70 t`) | Rivulet `8.93 t`；Slugpup `4.09 t`；CC 痛跳 (`PainJumps`) `2.95 t` |
+| 直立蓄力扑跳 (`PounceUpright`) | `13` | `14.4 u` (`0.72 t`) | `30.1 u` (`1.50 t`) | `39.1 u` (`1.96 t`) | `116.2 u` (`5.81 t`) | 抬高头块 `+8.7 u`，缩短滞空至 `13` ticks |
 
 ### 4.4 投掷加速（Throw Boost）
 
@@ -251,8 +271,8 @@ Tick t 开始:
    - 双手分别持握 `Weapon` 时可连续按两次投掷（`WantToThrow` 每次消耗一手），叠加至 $\Delta v_{\text{cm}} = +4.0\,\mathrm{u/tick}$。
    - **数值仿真对比** `[数值仿真推导]`（White 基准）：
      - `StandRunJump + 1 Throw`（起跳即向前投掷）：平地水平射程从 `4.18 t` 增至 **`6.60 t`**（`+2.42 t`, `+58%`）；
-     - `Pounce + 1 Throw`：平地水平射程从 `6.70 t` 增至 **`7.64 t`**（落差 3 格平台时从 `9.35 t` 增至 **`11.96 t`**）；
-     - `Pounce + 2 Throws`（双持连投）：平地达 **`9.03 t`**（落差 3 格平台时达 **`14.14 t`**）。
+     - `Pounce + 1 Throw`：平地水平射程从 `6.70 t` 增至 **`7.64 t`**（落差 `3.0 t` 平台时质心水平达 **`11.96 t`**，见 `pounce_drop3t_1throw_white.json`）；
+     - `Pounce + 2 Throws`（双持连投）：平地达 **`9.03 t`**（落差 `3.0 t` 平台时达 **`14.14 t`**；未投掷对比组 `pounce_drop3t_white.json` 为 `9.35 t`，落地瞬时体块微倾使质心 `cm_dy = -2.76 t`、脚底落于 `y = -60 u`）。
    - **注意（对起跳初始位置姿态的约束）**：当 `Pounce + Throw` 时，`+8 / -4` 会略微拉开两体块水平间距并通过略带倾角的弹簧将部分冲击转化为垂直振动（`foot_clr` 由 `1.17 t` 略升至 `1.52 t`，但 `head_clr` 由 `1.07 t` 降至 `0.73 t`）。模板仿真必须保留双体块！
 
 ### 4.5 基础蹬墙、抓缘与下落判定
@@ -294,7 +314,7 @@ Tick t 开始:
      3. `bodyMode == Default || bodyMode == WallClimb`；
      4. `!IsTileSolid(0, -input.x, 0)`（背侧格非实墙）；
      5. `!IsTileSolid(0, input.x, 1)`（所抓墙格正上方非实墙，即墙顶边缘）；
-     6. **`!IsTileSolid(0, 0, -2)`**（头块下方第 2 格非实墙——说明脚下并非低矮地面，而是处于悬空爬升状态；因此 **2 格高墙由 `StandJump + LedgeCrawl` 登顶，3 格高墙则依靠 `StandJump` 达到 `82.3 u` 后进入第 3 格上缘触发 `LedgeGrab`**）。
+     6. **`!IsTileSolid(0, 0, -2)`**（头块下方第 2 格非实墙——说明脚下并非低矮地面，而是处于悬空爬升状态；因此 **2 格高墙（墙顶位于地板上方 `40.0 u`）由 `StandJump + LedgeCrawl` 登顶，而 3 格高墙（墙顶位于地板上方 `60.0 u`）依靠 `StandJump` 将 `chunk0` 中心升至地面上方 `62.3 u`（若地板格为 `room_ty = 0`，即 `y_room = 82.3 u`），完整扫过第 3 格上半区 `[50.0, 60.0) u` 从而触发 `LedgeGrab`**）。
    - 抓缘后每帧按前/上递增 `ledgeGrabCounter` 将 `chunk0` 上拉直至越过顶格转为 `LedgeCrawl` 登顶。
 
 #### 4.5.3 下落、翻滚缓冲、眩晕与致死阈值
@@ -462,12 +482,15 @@ def compute_start_anchors(grid, width, height, water_tile, hazard_mask):
 ```python
 def simulate_template_trajectory(start_pose, profile, template_params, max_ticks=120):
     """
-    在局部坐标系中(原点设在起始锚点格(0,0)的左下角(0,0), 地板顶面或基准y按pose设定)
+    在局部坐标系中(y=0.0 为支撑地板顶面, 地板格为 ty=-1, 起始站/爬格为 ty=0)
     运行与 Player.cs / BodyChunk.cs / PhysicalObject.cs 同构的 40Hz 离散仿真。
-    输出离散帧序列 [(p0_t, p1_t, v0_t, v1_t, go_through_floors_t, standing_t), ...]
+    输出离散帧序列（必须从 tick=0 发射态开始）[TrajectoryFrame(tick=0), ..., TrajectoryFrame(tick=T)]。
     """
     p0, p1, v0, v1, state = init_two_chunk_state(start_pose, profile, template_params)
-    frames = []
+    frames = [
+        TrajectoryFrame(tick=0, p0=p0.copy(), p1=p1.copy(), v0=v0.copy(), v1=v1.copy(),
+                        go_through_floors=state.go_through_floors, standing=state.standing)
+    ]
     for tick in range(1, max_ticks + 1):
         # 1. 重力与空气阻尼 (BodyChunk.Update)
         for p, v in ((p0, v0), (p1, v1)):
@@ -501,58 +524,84 @@ def simulate_template_trajectory(start_pose, profile, template_params, max_ticks
 
 运动轨迹扫掠掩码回答：**若角色沿轨迹 $\mathcal{F} = \{(\mathbf{p}_0(t), \mathbf{p}_1(t))\}_{t=0}^{T}$ 运动，房间里哪些地形格绝对不能是实体墙？哪些格会被单向板阻挡？哪些格会触发危险判定？**
 
-#### 6.3.1 连续圆盘扫掠到离散格域的精确投影
+#### 6.3.1 连续圆盘扫掠、合法相切接触与非法穿透分离
 
-不能只取质心所在的单个格！每 tick 需同时检查：
-- 头块 $\mathbf{p}_0(t)$ 以半径 $r_0 = 9.0\,\mathrm{u}$（建议保守加工程裕度 $\epsilon_{\text{pad}} \in [0, 0.5]\,\mathrm{u}$ 防止贴边浮点误差）扫掠；
-- 臀块 $\mathbf{p}_1(t)$ 以半径 $r_1 = 8.0\,\mathrm{u}$ 扫掠；
-- 若单帧位移 $\|\mathbf{p}_i(t) - \mathbf{p}_i(t-1)\| > 4.0\,\mathrm{u}$（高速下坠、Rivulet 跳跃或投掷冲量瞬间），在 $[\mathbf{p}_i(t-1), \mathbf{p}_i(t)]$ 间做亚步长线性插值（`substeps = ceil(dist / 4.0)`）防止穿墙漏检（`BodyChunk.CheckVerticalCollision` 在游戏源码中正是扫描 `lastPos` 到 `pos` 经过的所有格！）。
+不能只取质心所在的单个格！每 tick（含 `tick = 0`）需同时检查头块 $\mathbf{p}_0(t)$（$r_0 = 9.0\,\mathrm{u}$）与臀块 $\mathbf{p}_1(t)$（$r_1 = 8.0\,\mathrm{u}$）；当单帧位移 $\|\mathbf{p}_i(t) - \mathbf{p}_i(t-1)\| > 4.0\,\mathrm{u}$ 时，在 $[\mathbf{p}_i(t-1), \mathbf{p}_i(t)]$ 间做亚步长线性插值（`substeps = ceil(dist / 4.0)`）防止高速穿墙漏检（`BodyChunk.CheckVerticalCollision` 在游戏源码中正是扫描 `lastPos` 到 `pos` 经过的所有格）。
 
-圆盘 `(cx, cy, r)` 与格 `(tx, ty)`（正方形 $[20\,tx, 20(tx+1)] \times [20\,ty, 20(ty+1)]$）相交的充要条件：
+圆盘 `(cx, cy, R)` 与格 `(tx, ty)`（正方形 $[20\,tx, 20(tx+1)] \times [20\,ty, 20(ty+1)]$）相交条件为：
 
 $$\text{closest}_x = \operatorname{clamp}(c_x, 20\,tx, 20(tx+1)), \quad \text{closest}_y = \operatorname{clamp}(c_y, 20\,ty, 20(ty+1))$$
-$$(c_x - \text{closest}_x)^2 + (c_y - \text{closest}_y)^2 < r^2$$
+$$d^2 = (c_x - \text{closest}_x)^2 + (c_y - \text{closest}_y)^2 < R^2$$
 
-注意取严格小于 `< r^2`（`pos.x = i*20 - r` 的相切状态允许贴墙/站地而不算穿墙！）。
+**必须严格区分“合法接触（Tangent Contact）”与“非法穿透（Illegal Penetration）”**：
+1. **合法相切接触 ($d = r$)**：角色站地时 $p_1.y = y_{\text{floor}} + r_1$、贴墙时 $p_0.x = x_{\text{wall}} \pm r_0$，此时圆盘与支撑地板/墙体边界精确相切（$d = r$）。
+2. **非法实体穿透判定 (`must_be_non_solid_tiles`)**：使用微收缩半径 $R_{\text{pen}} = r - \varepsilon_{\text{tan}}$（$\varepsilon_{\text{tan}} = 10^{-3}\,\mathrm{u}$，数值去噪容差），仅当 $d < r - \varepsilon_{\text{tan}}$ 时才认定体块内部侵入该格；由此将支撑地板与贴墙体（`tangent_contact_tiles`，满足 $r - \varepsilon_{\text{tan}} \le d \le r + \varepsilon_{\text{tan}}$）合法剥离，**避免将起跳地面或贴墙本身误判为穿墙冲突**。
+3. **可选飞行安全裕度 (`clearance_padded_tiles`)**：若下游需要保守防刮擦间隙 $\varepsilon_{\text{pad}} > 0$（例如 `0.25 u`），则仅在扩张半径 $R_{\text{pad}} = r + \varepsilon_{\text{pad}}$ 下生成，**且显式剔除 `tangent_contact_tiles`**，确保安全裕度只约束自由飞行空间而不反噬合法支点。
 
-#### 6.3.2 三类掩码输出结构与伪代码
+#### 6.3.2 掩码输出结构与完整伪代码（含 `tick = 0` 与全部声明类别）
 
-每条候选模板在时刻 $T_{\text{end}}$ 截断后生成三张相对格偏移掩码：
+每条候选模板在时刻 $T_{\text{end}}$ 截断后必须输出以下掩码集合（对应 [sim.py](../research/movement/sim.py) 中的 `SweptMasks`）：
 
-1. **`must_be_non_solid_tiles`**：轨迹过程中任意时刻被头块或臀块内部穿透的格集合（在目标房间中必须全为非 `SOLID`；对于 `SLOPE` 格，需进一步校验圆盘中心与 45° 斜面的有向距离）。
-2. **`oneway_floor_sensitive_tiles`**：在 `vy < 0` 且 `not go_through_floors` 阶段，身体最低点跨越其顶边 $20(ty+1)$ 的格集合；**在目标房间中，若这些格存在 `FLOOR (3)`，轨迹将在该处被提前拦截落地（不能直接穿透到下方）**。
-3. **`hazard_exposure_tiles`**：扫掠过程涉及的所有格（可用于标记是否经过 `wormgrass`、`waterfall`、`garbagehole` 或高落速警告 `landing_speed > fall_stun_speed`）。
+1. **`must_be_non_solid_tiles`**：`frames[0..end_tick]` 中被头/臀块按 $r - \varepsilon_{\text{tan}}$ 穿透的格集合（在目标房间中必须全为非 `SOLID`；对于 `SLOPE` 格，需进一步校验圆盘中心与 45° 斜面的有向距离）。
+2. **`oneway_floor_sensitive_tiles`**：在 `vy < 0` 且 `not go_through_floors` 阶段，身体最低点跨越格顶边且水平覆盖 `[floor((p.x - r + 1)/20) .. floor((p.x + r - 1)/20)]`（与 `BodyChunk.CheckVerticalCollision` L511–517 一致）的格列表；**在目标房间中，若这些格存在 `FLOOR (3)`，轨迹将在该处被提前拦截落地**。
+3. **`hazard_exposure_tiles`**：按 $r + \varepsilon_{\text{tan}}$ 扫掠接触的全部格集合（涵盖 `must_be_non_solid_tiles` 与接触边缘格，用于检测是否暴露于 `wormgrass`、`waterfall`、`garbagehole` 等危险标记）。
+4. **`tangent_contact_tiles`**（诊断/支持分离集）与 **`clearance_padded_tiles`**（可选自由飞行扩张集）。
 
 ```python
-def build_swept_masks(frames, end_tick, r0=9.0, r1=8.0, margin=0.25):
-    """为轨迹前缀 frames[0..end_tick] 生成三类相对格掩码（相对起跳基准点）。"""
+def build_swept_masks(frames, end_tick, r0=9.0, r1=8.0, tangent_eps=1e-3, clearance_pad=0.0):
+    """为轨迹前缀 frames[0..end_tick]（含 tick=0）生成全部声明类别的相对格掩码。"""
     solid_clear = set()
-    floor_cross_check = []   # (tx, ty, tick) 用于房间实例化时检测单向地板拦截
+    hazard_tiles = set()
+    shell_tiles = set()
+    padded_raw = set()
+    floor_cross_check = []   # [{"tx": tx, "ty": ty, "tick": tick}, ...]
+    seen_floor_keys = set()
+
     prev_p0, prev_p1 = frames[0].p0, frames[0].p1
 
-    for f in frames[:end_tick + 1]:
+    for idx in range(0, end_tick + 1):
+        f = frames[idx]
         for prev_p, cur_p, rad in ((prev_p0, f.p0, r0), (prev_p1, f.p1, r1)):
             dist = hypot(cur_p.x - prev_p.x, cur_p.y - prev_p.y)
-            steps = max(1, ceil(dist / 4.0))
+            steps = 1 if idx == 0 else max(1, ceil(dist / 4.0))
             for s in range(1, steps + 1):
-                alpha = s / steps
+                alpha = 1.0 if idx == 0 else (s / steps)
                 cx = prev_p.x + (cur_p.x - prev_p.x) * alpha
                 cy = prev_p.y + (cur_p.y - prev_p.y) * alpha
-                for tx, ty in disk_intersecting_tiles(cx, cy, rad - margin):
-                    solid_clear.add((tx, ty))
+                for tile in disk_intersecting_tiles(cx, cy, rad - tangent_eps):
+                    solid_clear.add(tile)
+                for tile in disk_intersecting_tiles(cx, cy, rad + tangent_eps):
+                    hazard_tiles.add(tile)
+                    shell_tiles.add(tile)
+                if clearance_pad > 0.0:
+                    for tile in disk_intersecting_tiles(cx, cy, rad + clearance_pad):
+                        padded_raw.add(tile)
 
-        # 记录向下降落阶段且未激活 goThroughFloors 时跨过格底的候选板
-        if not f.go_through_floors and (f.v0.y < 0 or f.v1.y < 0):
-            min_prev_y = min(prev_p0.y, prev_p1.y)
+        # 仅在 tick >= 1 下降阶段且未激活 goThroughFloors 时检测单向板顶面跨过
+        if idx > 0 and not f.go_through_floors and (f.v0.y < 0 or f.v1.y < 0):
+            prev_ty = floor(min(prev_p0.y, prev_p1.y) / 20.0)
             for p, rad in ((f.p0, r0), (f.p1, r1)):
                 ty_bottom = floor((p.y - rad) / 20.0)
-                if floor(min_prev_y / 20.0) > ty_bottom:
-                    tx = floor(p.x / 20.0)
-                    floor_cross_check.append((tx, ty_bottom, f.tick))
+                if prev_ty > ty_bottom:
+                    tx_min = floor((p.x - rad + 1.0) / 20.0)
+                    tx_max = floor((p.x + rad - 1.0) / 20.0)
+                    for tx in range(tx_min, tx_max + 1):
+                        key = (tx, ty_bottom, f.tick)
+                        if key not in seen_floor_keys:
+                            seen_floor_keys.add(key)
+                            floor_cross_check.append({"tx": tx, "ty": ty_bottom, "tick": f.tick})
 
         prev_p0, prev_p1 = f.p0, f.p1
 
-    return solid_clear, floor_cross_check
+    tangent_only = sorted(shell_tiles - solid_clear)
+    padded_tiles = sorted(padded_raw - set(tangent_only)) if clearance_pad > 0.0 else []
+    return SweptMasks(
+        must_be_non_solid_tiles=sorted(solid_clear),
+        oneway_floor_sensitive_tiles=floor_cross_check,
+        hazard_exposure_tiles=sorted(hazard_tiles),
+        tangent_contact_tiles=tangent_only,
+        clearance_padded_tiles=padded_tiles,
+    )
 ```
 
 ### 6.4 合法终止状态（Valid Termination States）
@@ -570,23 +619,52 @@ def build_swept_masks(frames, end_tick, r0=9.0, r1=8.0, margin=0.25):
 | **5. 落水 (`ENTER_WATER`)** | 房间有水且任一体块到达 `water_tile` 行（`submersion > 0.2`） | `(tx, water_tile, WATER_SURF)` | 仅在无致命环境时允许 |
 | **6. 进洞/入管 (`ENTER_CORRIDOR`)** | 轨迹对齐并进入 1 格宽/高通道（`h_corridor` 或 `v_corridor`）或直接撞入 `ENTRANCE` (`L6539`) | `(tx, ty, CORRIDOR / SHORTCUT)` | 需注意双向通道的通过性及后续内部路径 |
 
-### 6.5 通用运动模板生成器总控流程（Coding Agent 参考入口）
+### 6.5 候选终点绑定数据结构与总控流程（Coding Agent 参考入口）
+
+为保证每个候选终点与其生成轨迹、控制条件和扫掠掩码之间具有不可拆分的 1-to-1 绑定关系，每条模板记录必须采用如下自包含结构（[research/movement/trajectories/](../research/movement/trajectories/summary.json) 中的 27 个 JSON 文件均按此 schema 导出）：
+
+```jsonc
+{
+  "model_tier": "two_chunk_discrete_idealized_sim",
+  "template_id": "pounce_1throw_white",
+  "profile_id": "white",
+  "environment": { "name": "flat_floor", "kind": "flat_floor" },
+  "initial_state": { "datum": "local_floor_top_y0", "start_pose": "GROUND_CRAWL", "pre_impulse_p0": [...], "pre_impulse_p1": [...] },
+  "control_sequence": [ { "tick": 0, "x": 1, "y": 0, "jmp": true, "throw_count": 1 }, ... ],
+  "frames": [ { "tick": 0, "p0": [...], "p1": [...], "v0": [...], "v1": [...], "cp0": [...], "cp1": [...] }, ... ],
+  "candidate_endpoint": {
+    "template_id": "pounce_1throw_white",
+    "end_tick": 14, "end_tx": 8, "end_ty": 0, "end_pose": "GROUND_CRAWL",
+    "termination_type": "LAND_GROUND",
+    "impact_speed_u": 4.8955, "stun_risk": false, "lethal": false,
+    "swept_masks": {
+      "must_be_non_solid_tiles": [...],
+      "oneway_floor_sensitive_tiles": [...],
+      "hazard_exposure_tiles": [...],
+      "tangent_contact_tiles": [...],
+      "clearance_padded_tiles": [...]
+    }
+  }
+}
+```
 
 ```python
 class MotionTemplateGenerator:
     """
     1. 离线阶段 (按 CapabilityProfile 缓存):
-       - 生成全套 B 类双体块轨迹库 + 相对扫掠掩码 + 候选截断点 (地面落差 dy∈[-12..+4], 抓杆偏移, 触墙偏移)
+       - 生成全套 B 类双体块轨迹库 (frames[0..T] + control_sequence)
+       - 对每个合法候选截断 tick 绑定唯一的 SweptMasks 与 CandidateEndpoint
     2. 房间实例化阶段 (build_room_graph(room, profile, options)):
        Step A: anchors = compute_start_anchors(grid, width, height, water_tile, hazard_mask)
        Step B: 生成 A 类连续接触边 (WALK_STEP, CRAWL_STEP, POSE_SWITCH, CORRIDOR_STEP, POLE_CLIMB, BEAM_MOVE, WATER_SWIM)
        Step C: 对每个激活的起始锚点 u = (sx, sy, pose):
-               遍历匹配该 pose 的 B 类模板 T:
+               遍历匹配该 pose 的 B 类模板记录 record:
                  - 检查起始邻域条件 (如 POUNCE 需前后延伸净空及双块支点; THROW_BOOST 需携带可用投掷物配额)
-                 - 逐模板检查 must_be_non_solid_tiles 是否在房间内全非 SOLID
+                 - 校验 record.candidate_endpoint.swept_masks.must_be_non_solid_tiles 在房间内全非 SOLID
                  - 用 oneway_floor_sensitive_tiles 检测途中是否被单向板提前拦截
-                 - 在合法终止时刻检验 LAND_GROUND / CATCH_BEAM / CATCH_LEDGE / CATCH_WALL / ENTER_WATER
-                 - 过滤致命坠落边，记录经过 hazard_tiles 与眩晕风险标记及边代价
+                 - 用 hazard_exposure_tiles 标注舌草/瀑布/垃圾洞暴露风险
+                 - 检验 termination_type (LAND_GROUND / CATCH_BEAM / CATCH_LEDGE / CATCH_WALL / ENTER_WATER)
+                 - 过滤 lethal == True 边，输出带 end_tick/template_id 引用的有向转移边
        Step D: 仅保留从已知起点（如房内所有出口/实体锚点）正向可达激活的 WALL_L / WALL_R 边，剪除孤立悬空墙节点
     """
 ```
