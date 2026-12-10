@@ -35,3 +35,12 @@ python -S -m unittest tests.test_navigation_motion -v
 ```
 
 研究检查通过 27 条轨迹及其汇总。P2 两项测试通过。运动版本 1 使用白猫参数，定义 8 条局部规则与 10 条从静止启动的双体块轨迹。轨迹保存发射前与发射后 tick 0、逐 tick 控制、体块状态及消耗。与研究平地参考的长按站跳、点按站跳和单投掷蓄力跳逐帧比较到首次地面干涉前一致。正式库继续在自由空间计算到第 48 tick，以便后续阶段验证较低的支撑面。助跑、蹬墙、其它角色和水域动作暂未纳入。局部规则此阶段只有接口，房间动作验证留待后续阶段。
+
+## P3 候选包络
+
+```sh
+python -S -m navigation_builder envelope --output runtime/navigation-builder/p3/envelope.json
+python -S -m unittest tests.test_navigation_motion tests.test_navigation_envelope -v
+```
+
+四个测试通过。包络版本 1 含 323 个按姿态、朝向和相对支撑格索引的键，共 352 条下降穿越记录。每条记录指向原始轨迹、结束 tick 及段内比例，测试重算了每个交点并检验不能拼接两条轨迹的极值。这里仅枚举臀块下降时穿越的平面；合法支撑、扫掠以及接续状态由下阶段确认。
