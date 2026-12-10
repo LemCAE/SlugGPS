@@ -8,6 +8,7 @@ from .fixtures import build_fixtures
 from .envelope import envelope_payload
 from .geometry import environment, extract, geometry_report, geometry_svg
 from .motion import motion_library
+from .reachability import Query, analyze_room
 from .stats import summarize
 
 DEFAULT_DATA = Path("runtime/navigation-builder/full")
@@ -40,6 +41,12 @@ def main(argv=None):
     motions = commands.add_parser("motions", help="generate the reference movement library")
     motions.add_argument("--output", type=Path)
     commands.add_parser("envelope", help="inspect reference landing candidates").add_argument("--output", type=Path)
+    reach = commands.add_parser("reach", help="analyze ordered exit pairs in one room")
+    reach.add_argument("dataset", type=Path)
+    reach.add_argument("room")
+    reach.add_argument("--throw-budget", type=int, choices=range(3), default=0)
+    reach.add_argument("--allow-hazard", action="store_true")
+    reach.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "export":
@@ -74,6 +81,12 @@ def main(argv=None):
             if args.command == "check":
                 dataset.check()
                 print(f"Checked {len(dataset.rooms)} room instances.")
+            elif args.command == "reach":
+                result = analyze_room(dataset.room(args.room), Query(args.throw_budget, args.allow_hazard))
+                if args.output:
+                    write_json(args.output, result, pretty=True)
+                else:
+                    print(json_bytes(result).decode("utf-8"))
             else:
                 if args.command in ("stats", "geometry-stats"):
                     report = (summarize(dataset) if args.command == "stats"

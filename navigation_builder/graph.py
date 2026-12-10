@@ -251,12 +251,17 @@ class RoomGraph:
         return self._edges[state]
 
 
-def search(graph, starts, budget=0, *, allow_hazard=False):
+def search(graph, starts, budget=0, *, allow_hazard=False, goals=None):
     """Track remaining resource per visit and retain predecessors for witness reconstruction."""
     parents = {(state, budget): None for state in starts}
     pending = deque(parents)
+    remaining_goals = set(goals) if goals is not None else None
     while pending:
         state, remaining = visit = pending.popleft()
+        if remaining_goals is not None:
+            remaining_goals.discard(state)
+            if not remaining_goals:
+                break
         for edge in graph.edges(state):
             if remaining < edge.resources.required or (edge.hazards and not allow_hazard):
                 continue

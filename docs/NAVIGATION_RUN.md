@@ -60,3 +60,14 @@ python -S -m unittest tests.test_navigation_graph tests.test_navigation_collisio
 ```
 
 十个测试通过，包含高处落到低处且反向未达、非法悬空起点无边、内部管道的三段见证、两次投掷需要两份资源以及危险政策。图版本 1 按需生成动作，节点以格点、姿态和必要的朝向区分。地面姿态、邻格步行及爬行、连续杆、竖窄道和对齐的横向管口重用扫掠验证。落地后仅允许短距离、扫掠净空且终点有支撑的模型级姿态归一化。短程制动和管口切换仍是近似规则。穿越检查保存具体轨迹前缀和危险格，搜索在剩余投掷资源上扩展状态，未从静态物品点补充资源。管道目前要求可追溯的互连路径和受支持的横向爬行管口，未覆盖竖向管口及其他进入方式。
+
+## P6 有条件的有向出口对
+
+```sh
+for room in SB/SB_H02 LF/LF_H01 SU/SU_A20; do
+  python -S -m navigation_builder reach runtime/navigation-builder/phase0 "white/$room" --output "runtime/navigation-builder/p6/${room##*/}.json"
+done
+python -S -m unittest tests.test_navigation_reachability tests.test_navigation_graph -v
+```
+
+八个测试通过，包含四类结果、入口或槽位映射异常、静态几何隔离的适用范围和联合资源条件。筛选 `exported` 槽位后，基线扫描 SB_H02 12 对、LF_H01 6 对、SU_A20 12 对。30 对全为 `UNKNOWN`，其中 26 对至少一端的接管超出模型，4 对未找到见证。LF_H01 另有未解析的设置模板和效果。结果只是模型覆盖情况。输出含具体槽位和目标、环境标记、查询参数、四种状态以及相应动作路径、隔离证据或未知原因。可通过 `--throw-budget 1` 或 `2` 评估额外资源，通过 `--allow-hazard` 查找接受舌草曝光的条件路径。
