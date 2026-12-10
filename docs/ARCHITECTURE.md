@@ -1,0 +1,30 @@
+# 架构
+
+```mermaid
+flowchart LR
+    RW["Rain World"] --> MOD["Remix / SlugGPS Telemetry"]
+    MOD -->|"UDP 127.0.0.1:8766"| S["FastAPI 会话与定位"]
+    A["已安装的地图 atlas · 房间与世界文件"] --> M["InstalledMapProvider"]
+    M --> S
+    S -->|"同源 HTTP / WebSocket"| B["Leaflet 地图"]
+    T["独立模拟器"] -->|"相同 UDP 协议"| S
+```
+
+- Mod 在 `On.RainWorld.Update` 的原方法执行后采样。它从进程管理器识别主菜单、暂停和剧情切换，在 Unity 游戏线程复制所需字段，网络线程独立序列化并发送。位置默认 10 Hz，房间、区域、暂停、死亡等变化触发额外样本。发送队列保留最新快照和一个会话结束通知。
+- 服务只监听本机 UDP。按来源保存最新快照，丢弃同一会话的旧序号和已结束会话的数据。收到真实遥测时优先显示真实来源。浏览器 WebSocket 重连后立即收到完整状态。超过 1.5 秒为过期，6 秒为未连接。
+- 地图层采用 `InstalledMapProvider`。它为每种使用到的 atlas 生成三张透明分层图，房间元数据和路线分别由本地的 map 与 world 文本提供。地图与世界数据的读取权限由本机安装决定。
+- 区域内导航使用有向 BFS，拆开房间连接和出口坐标。跨区路线只通过两区均存在的同名业力门节点，地图高亮当前区域内的路线段。业力门的实时可通行状态未知。
+- 浏览器将图层、静态房间和玩家标记分别管理。位置更新只移动少量标记。插值只在同一精确房间内进行，暂停和断线立即停止插值。
+- 局域网监听地址需显式选择。HTTP API 和 WebSocket 可使用令牌，浏览器来源需匹配 Host 与协议。页面只读。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/health` | 地图版本、UDP 端口、收包统计 |
+| `GET /api/state` | 最新完整状态与定位精度 |
+| `GET /api/maps` | 可浏览的剧情与版本 |
+| `GET /api/maps/{map_id}/regions` | 区域目录 |
+| `GET /api/maps/{map_id}/regions/{code}` | 地图边界、房间、层级、管道与连接 |
+| `GET /api/maps/{map_id}/regions/{code}/layers/{layer}.png` | 本地 atlas 的渲染图层 |
+| `GET /api/maps/{map_id}/search?q=...` | 搜索区域和房间 |
+| `GET /api/route?map_id=…&region=…&start=…&target=…&target_region=…` | 路线。最近庇护所传 `@shelter`，跨区使用 `target_region` |
+| `WS /ws/live` | 实时完整快照与连接状态 |
