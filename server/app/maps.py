@@ -51,12 +51,16 @@ def campaign_lines(lines, campaign):
 
 
 def parse_world(path, campaign):
+    return parse_world_lines(read(path).splitlines(), campaign)
+
+
+def parse_world_lines(lines, campaign):
     section = ""
     rooms = {}
     hidden = set()
     exclusive: dict[str, bool] = {}
     overrides = []
-    for line in campaign_lines(read(path).splitlines(), campaign):
+    for line in campaign_lines(lines, campaign):
         if line in ("ROOMS", "CONDITIONAL LINKS", "CREATURES"):
             section = line
             continue

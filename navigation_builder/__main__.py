@@ -1,0 +1,80 @@
+import argparse
+from pathlib import Path
+import sys
+
+from .dataset import Dataset, json_bytes, write_file, write_json
+from .debug import ascii_room, svg_room
+from .fixtures import build_fixtures
+from .stats import summarize
+
+DEFAULT_DATA = Path("runtime/navigation-builder/full")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Prepare and inspect offline SlugGPS navigation data")
+    commands = parser.add_subparsers(dest="command", required=True)
+    export = commands.add_parser("export", help="extract installed world, terrain and settings data")
+    export.add_argument("--game", type=Path)
+    export.add_argument("--output", type=Path, default=DEFAULT_DATA)
+    export.add_argument("--room", action="append", default=[], help="export only this room name; repeatable")
+    fixtures = commands.add_parser("fixtures", help="compile synthetic fixture grids")
+    fixtures.add_argument("source", type=Path)
+    fixtures.add_argument("output", type=Path)
+    for name, help_text in (
+        ("check", "verify dataset hashes, references and terrain structure"),
+        ("stats", "summarize coverage and tile distributions"),
+        ("show", "inspect a room using JSON, ASCII or SVG"),
+    ):
+        cmd = commands.add_parser(name, help=help_text)
+        cmd.add_argument("dataset", type=Path)
+        if name == "show":
+            cmd.add_argument("room", help="room key: MAP_ID/REGION/ROOM")
+            cmd.add_argument("--format", choices=("json", "ascii", "svg"), default="json")
+        if name != "check":
+            cmd.add_argument("--output", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "export":
+            from tools.discovery import locate_game
+            from .export import export_game
+
+            game = locate_game(args.game)
+            if not game:
+                raise ValueError("Rain World not found. Specify its installation using --game.")
+            export_game(game, args.output, {name.upper() for name in args.room})
+            report = summarize(Dataset(args.output))
+            write_json(args.output / "report.json", report, pretty=True)
+            print(f'{report["exported_room_instances"]} room instances, {report["unique_terrains"]} unique terrains, '
+                  f'{len(report["rejected_rooms"])} rejected. Report: {args.output / "report.json"}')
+            if not report["exported_room_instances"]:
+                return 1
+        elif args.command == "fixtures":
+            build_fixtures(args.source, args.output)
+        else:
+            dataset = Dataset(args.dataset)
+            if args.command == "check":
+                dataset.check()
+                print(f"Checked {len(dataset.rooms)} room instances.")
+            else:
+                if args.command == "stats":
+                    report = summarize(dataset)
+                    if args.output:
+                        write_json(args.output, report, pretty=True)
+                        return
+                    data = json_bytes(report) + b"\n"
+                else:
+                    room = dataset.room(args.room)
+                    if args.format == "json":
+                        data = json_bytes(vars(room)) + b"\n"
+                    else:
+                        data = (ascii_room(room) + "\n" if args.format == "ascii" else svg_room(room)).encode()
+                if args.output:
+                    write_file(args.output, data)
+                else:
+                    print(data.decode("utf-8"), end="")
+    except (OSError, EOFError, KeyError, TypeError, ValueError) as exc:
+        parser.exit(1, f"navigation_builder: {exc}\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

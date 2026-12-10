@@ -100,6 +100,10 @@ def chart_geometry(tiles, width, height, water):
 @lru_cache(maxsize=8)
 def read_room_tiles(path):
     lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    return decode_room_tiles(lines)
+
+
+def decode_room_tiles(lines, *, tile_codes=None):
     if len(lines) < 12:
         raise ValueError("Missing room tile row")
     dimensions, *metadata = lines[1].split("|")
@@ -113,6 +117,8 @@ def read_room_tiles(path):
     tiles = {}
     for index, encoded_tile in enumerate(encoded):
         terrain, *flags = map(int, encoded_tile.split(","))
+        if tile_codes is not None:
+            tile_codes.append((terrain, *flags))
         cell = index // height, height - 1 - index % height
         node = next((NODE_FLAGS[flag] for flag in reversed(flags) if flag in NODE_FLAGS), None)
         tiles[cell] = Tile(terrain, frozenset(flags), node)

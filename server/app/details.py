@@ -78,9 +78,13 @@ def preview_den(den):
 
 @lru_cache(maxsize=24)
 def world_details(path, campaign):
+    return parse_world_details(read(path).splitlines(), campaign)
+
+
+def parse_world_details(lines, campaign):
     section = ""
     tags, spawns = {}, defaultdict(lambda: defaultdict(list))
-    for line in campaign_lines(read(path).splitlines(), campaign):
+    for line in campaign_lines(lines, campaign):
         if line in ("ROOMS", "CREATURES", "CONDITIONAL LINKS"):
             section = line
             continue
@@ -165,20 +169,26 @@ def object_group(kind, tags, symbols):
     return None
 
 
-def placed_rows(lines):
+def placed_fields(lines):
     split = re.compile(r",\s*(?=[^,\s>]+><)")
     for line in lines:
         if not line.startswith("PlacedObjects:"):
             continue
         for entry in split.split(line.partition(":")[2].strip()):
-            fields = entry.strip().removesuffix(",").split("><")
-            if len(fields) < 3:
-                continue
-            try:
-                x, y = map(float, fields[1:3])
-            except ValueError:
-                continue
-            yield fields[0], x, y, fields[3] if len(fields) > 3 else ""
+            entry = entry.strip().removesuffix(",")
+            if entry:
+                yield entry.split("><")
+
+
+def placed_rows(lines):
+    for fields in placed_fields(lines):
+        if len(fields) < 3:
+            continue
+        try:
+            x, y = map(float, fields[1:3])
+        except ValueError:
+            continue
+        yield fields[0], x, y, fields[3] if len(fields) > 3 else ""
 
 
 def campaign_filters(rows, campaign):

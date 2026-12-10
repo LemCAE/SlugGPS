@@ -65,3 +65,5 @@
 - 地形、管道、巢穴与物品读取游戏安装目录。首次准备原版风格图标可运行 `powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -MapSymbols`，也可以用 `python -m tools.import_map_symbols`。导入完成后同一份缓存供局域网客户端离线使用。
 
 离线地图在第一次浏览时生成本地浏览缓存。`python -m tools.map_cache --prewarm SU HI DS` 可提前处理常用区域。详见 [技术架构](docs/ARCHITECTURE.md)、[坐标说明](docs/COORDINATES.md)、[协议](protocol/README.md)、[上游来源](docs/UPSTREAM.md) 和 [交接](docs/HANDOVER.md)。
+
+房间导航算法的离线数据、合成测试房间和本机导出命令见 [Navigation Builder 开发规范](docs/NAVIGATION_BUILDER.md)。

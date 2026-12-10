@@ -1,4 +1,9 @@
 runtime/
+datasets/navigation/*/*.zip
+datasets/navigation/*/report.json
+datasets/navigation/*/dataset.json.gz
+datasets/navigation/*/terrain/
+datasets/navigation/*/unpacked/
 .venv/
 __pycache__/
 *.py[cod]

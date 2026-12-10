@@ -1,0 +1,42 @@
+{
+  "archive": "sluggps-navigation-phase0-rw1.11.8-s1-1844f0dd.zip",
+  "coverage": {
+    "campaign_regions": {
+      "downpour-artificer": 22,
+      "downpour-gourmand": 22,
+      "downpour-inv": 22,
+      "downpour-night": 22,
+      "downpour-red": 22,
+      "downpour-rivulet": 22,
+      "downpour-saint": 22,
+      "downpour-spear": 22,
+      "downpour-white": 22,
+      "downpour-yellow": 22,
+      "night": 12,
+      "red": 12,
+      "white": 12,
+      "yellow": 12
+    },
+    "room_instances": 19403,
+    "unique_terrains": 1631
+  },
+  "dataset_sha256": "1844f0dda88a965475f5b1d69621d4734ed7ef50335705ea37a4f4ed4021a50b",
+  "diagnostics": {
+    "atlas_size_mismatch": 8,
+    "details": "report.json",
+    "spawn_nodes_without_tile": 158,
+    "unavailable_native_campaigns": [
+      "watcher"
+    ]
+  },
+  "game_version": "v1.11.8",
+  "report_sha256": "047baaf64f5a8430c7dde4acfb85b85a33694671f7d5dbf39ad90fb6b3494da2",
+  "schema_version": 1,
+  "snapshot_id": "phase0-rw1.11.8-s1-1844f0dd",
+  "source": {
+    "distribution": "Steam",
+    "file_inventory": "dataset.json.gz#sources",
+    "kind": "installed_game",
+    "scope": "full"
+  }
+}
