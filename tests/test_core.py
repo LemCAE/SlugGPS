@@ -134,6 +134,26 @@ class MapTests(unittest.TestCase):
         self.assertEqual(map_choice("Watcher"), "watcher")
         self.assertEqual(map_choice("White", "downpour"), "downpour-white")
 
+    def test_shortcut_uses_reported_tile_only_with_matching_room(self):
+        player = Player(id="p", room="A", is_local=True, realized=True, in_shortcut=True,
+                        width_tiles=12, height_tiles=9, shortcut_tile_x=3, shortcut_tile_y=4)
+        result = self.provider.resolve("white", "SU", player, "fixture-version")
+        self.assertEqual(result["precision"], "shortcut")
+        self.assertEqual(result["point"], [14.5, 8.5])
+        self.assertEqual(self.provider.resolve("white", "SU", player, "other-version")["precision"], "room")
+        for fields in ({"shortcut_tile_x": 12}, {"shortcut_tile_y": None}, {"width_tiles": 11}):
+            sample = player.model_copy(update=fields)
+            self.assertEqual(self.provider.resolve("white", "SU", sample, "fixture-version")["precision"], "room")
+
+    def test_atlas_wall_contrast_has_distinct_cache_and_preserves_alpha(self):
+        normal = self.provider.layer_image("white", "SU", 0)
+        dark = self.provider.layer_image("white", "SU", 0, "dark-walls")
+        self.assertNotEqual(normal, dark)
+        with Image.open(normal) as light_image, Image.open(dark) as dark_image:
+            self.assertEqual(light_image.getpixel((5, 81)), (38, 67, 63, 240))
+            self.assertEqual(dark_image.getpixel((5, 81)), (83, 112, 107, 240))
+            self.assertEqual(dark_image.getpixel((0, 0)), light_image.getpixel((0, 0)))
+
     def test_navigation_respects_direction_and_returns_exit(self):
         route = find_route(self.data, "A", "@shelter")
         self.assertEqual(route["rooms"], ["A", "B", "C"])

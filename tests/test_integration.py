@@ -1,5 +1,6 @@
 import json
 import socket
+import time
 import tempfile
 import unittest
 
@@ -61,10 +62,32 @@ class IntegrationTests(unittest.TestCase):
         image = self.client.get(flat["flat"]["image"])
         self.assertEqual(image.headers["content-type"], "image/svg+xml")
         self.assertIn('viewBox="0 0 48 9"', image.text)
+        inverse = self.client.get(flat["flat"]["image"] + "&palette=dark-walls")
+        self.assertEqual(inverse.status_code, 200)
+        self.assertEqual(self.client.get(layer_url, params={"palette": "typo"}).status_code, 422)
         self.assertEqual(self.client.get("/api/maps/white/search?q=Fixture").json()[0]["region"], "SU")
         route = self.client.get("/api/route", params={"map_id": "white", "region": "SU", "start": "A", "target": "C"})
         self.assertEqual(route.json()["rooms"], ["A", "B", "C"])
         self.assertEqual(self.client.get("/api/maps/white/regions/XX").status_code, 404)
+
+    def test_websocket_refresh_cap_keeps_transition_immediate(self):
+        with TestClient(create_app(self.provider, Settings(udp_port=0))) as limited:
+            target = ("127.0.0.1", limited.get("/api/health").json()["udp_port"])
+            with limited.websocket_connect("/ws/live?hz=2") as stream:
+                self.assertEqual(stream.receive_json()["connection"], "disconnected")
+                for sequence in range(1, 4):
+                    packet = snapshot(self.provider, "rate", sequence, "SU", "A", "playing", sequence, False)
+                    self.udp.sendto(json.dumps(packet).encode(), target)
+                    if sequence == 1:
+                        self.assertEqual(stream.receive_json()["telemetry"]["sequence"], 1)
+                        start = time.monotonic()
+                self.assertEqual(stream.receive_json()["telemetry"]["sequence"], 3)
+                self.assertGreaterEqual(time.monotonic() - start, 0.40)
+                start = time.monotonic()
+                pause = snapshot(self.provider, "rate", 4, "SU", "A", "paused", 4, False)
+                self.udp.sendto(json.dumps(pause).encode(), target)
+                self.assertEqual(stream.receive_json()["telemetry"]["status"], "paused")
+                self.assertLess(time.monotonic() - start, 0.42)
 
     def test_service_restart_accepts_ongoing_snapshot(self):
         self.send(sample(9, "same"))

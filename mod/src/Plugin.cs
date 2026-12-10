@@ -130,19 +130,26 @@ namespace SlugGPS
                 {
                     var player = creature.realizedCreature as Player;
                     var room = player?.room;
-                    var abstractRoom = room?.abstractRoom ?? creature.Room;
                     bool? local = meadow.Owns(creature);
                     bool shortcut = player?.inShortcut == true;
+                    var vessel = shortcut ? player.inShortcutVessel as ShortcutHandler.ShortCutVessel : null;
+                    // A waiting vessel can name the destination while its tile still belongs to the old room.
+                    var shortcutRoom = vessel != null && game.shortcuts?.transportVessels.Contains(vessel) == true
+                        ? vessel.room.realizedRoom : null;
+                    var abstractRoom = shortcutRoom?.abstractRoom ?? room?.abstractRoom ?? creature.Room;
                     var position = room != null && !shortcut && player.bodyChunks?.Length > 0
                         ? (UnityEngine.Vector2?)player.firstChunk.pos : null;
+                    var measuredRoom = shortcutRoom ?? room;
                     return new PlayerSample
                     {
                         id = $"player-{creature.ID.spawner}-{creature.ID.number}", is_local = local,
                         room = abstractRoom?.name, region = abstractRoom?.world?.region?.name ?? region,
                         x = Finite(position?.x), y = Finite(position?.y),
-                        width_tiles = room?.TileWidth, height_tiles = room?.TileHeight,
+                        width_tiles = measuredRoom?.TileWidth, height_tiles = measuredRoom?.TileHeight,
                         alive = player != null ? !player.dead : creature.state?.alive,
-                        in_shortcut = player?.inShortcut, realized = room != null,
+                        in_shortcut = player?.inShortcut, realized = measuredRoom != null,
+                        shortcut_tile_x = shortcutRoom != null && vessel.pos.x >= 0 ? (int?)vessel.pos.x : null,
+                        shortcut_tile_y = shortcutRoom != null && vessel.pos.y >= 0 ? (int?)vessel.pos.y : null,
                         food = player?.FoodInStomach, food_required = player?.slugcatStats?.foodToHibernate,
                         food_max = player?.MaxFoodInStomach
                     };

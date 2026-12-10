@@ -17,18 +17,21 @@ const save = (key, value) => {
 };
 const statusNames = {loading: "载入中", playing: "游戏中", paused: "已暂停", menu: "主菜单", ended: "已结束"};
 const gameModes = {story: "剧情", meadow: "Rain Meadow", arena: "竞技场", other: "其他模式"};
-const precisionNames = {position: "精确定位", room: "房间级定位", unavailable: "地图不支持"};
+const precisionNames = {position: "精确定位", shortcut: "管道格定位", held: "最后确认位置", room: "房间级定位", unavailable: "地图不支持"};
+const hasRoomPoint = (mapping) => mapping?.precision === "position" || mapping?.precision === "shortcut";
 const expansions = {base: "原版", downpour: "倾盆大雨 · Downpour", watcher: "守望者 · The Watcher"};
 const regionRoles = {story: "剧情区域", optional: "可选区域", other: "其他可浏览区域"};
 const chart = new Chart(setDestination, () => setFollow(false), focusSelected);
 let token = "";
 try { token = sessionStorage.getItem("sluggps.token") || ""; } catch { /* storage optional */ }
 let follow = preference("follow", true);
+chart.setFollowMode(follow);
 let mapList = [], regions = [];
 let selection = {map: null, region: null};
-let mapRequest = null;
+let mapRequest = null, terrainRequest = null;
 let lastState = null;
 let primary = null;
+let shortcutAnchors = new Map();
 let websocket = null, reconnectTimer = null, retryDelay = 400, transport = "connecting";
 let receivedAt = null, destination = null, route = null, lastRouteKey = "", routeVersion = 0;
 let visited = new Map(), track = [], trackedSession = null, lastTrackSeq = null, drawn = "";
@@ -66,6 +69,14 @@ for (const [id, initial] of Object.entries({"detail-level": "auto", "room-follow
   $(id).addEventListener("change", () => {
     save(id, $(id).value);
     detailLayer.schedule();
+  });
+}
+for (const [id, initial, onChange] of [["refresh-rate", "10", connect], ["wall-palette", "light-walls", loadTerrain]]) {
+  $(id).value = preference(id, initial);
+  if (!$(id).value) $(id).value = initial;
+  $(id).addEventListener("change", () => {
+    save(id, $(id).value);
+    onChange();
   });
 }
 
@@ -130,6 +141,7 @@ function showMessage(message) {
 
 function setFollow(value) {
   follow = value;
+  chart.setFollowMode(follow);
   save("follow", follow);
   $("follow").setAttribute("aria-pressed", String(follow));
   if (!value) followedRoom = null;
@@ -174,6 +186,8 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
   }
   const keepZoom = preserveZoom && Boolean(chart.data);
   mapRequest?.controller.abort();
+  terrainRequest?.abort();
+  chart.followId = null;
   detailLayer.clear();
   const request = {controller: new AbortController(), focus: focusRoom, layout};
   mapRequest = request;
@@ -226,36 +240,11 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
         if (hadFocus) chart.focusedRoom = primary.mapping.room;
         chart.focus(primary.mapping.room, primary.mapping.point);
       }
-      else chart.keepInView(chart.point(primary.mapping.room, primary.mapping.point));
       followedRoom = `${data.map_id}/${data.id}/${primary.mapping.room}`;
     }
     draw(true);
-    const layers = chart.data.layers;
-    if (!layers.length) {
-      showMessage("");
-      return;
-    }
-    showMessage(`正在载入地图图层 0/${layers.length}`);
-    let loaded = 0;
-    const images = await Promise.allSettled(layers.map(async (layer) => {
-      const blob = await (await fetchLocal(layer.image, signal)).blob();
-      if (signal.aborted) return;
-      const url = URL.createObjectURL(blob);
-      const decoded = new Image();
-      decoded.src = url;
-      try {
-        await decoded.decode();
-        if (signal.aborted) return;
-        const image = chart.addImage(layer.id, url);
-        chart.toggleImage({layer: layer.id, image}, $("layer").value, $("spoilers").checked ? roomLog() : null);
-        loaded += 1;
-        showMessage(`正在载入地图图层 ${loaded}/${layers.length}`);
-      } finally {
-        if (!chart.images.some((entry) => entry.url === url)) URL.revokeObjectURL(url);
-      }
-    }));
+    await loadTerrain();
     if (signal.aborted) return;
-    showMessage(images.some((image) => image.status === "rejected") ? "部分地图图层不可用，仍可查看房间和连接。" : "");
     if (request.focus && chart.focusedRoom !== request.focus.room) chart.fitRoom(request.focus.room, request.focus.point);
   } catch (error) {
     if (!signal.aborted) {
@@ -265,6 +254,51 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
   } finally {
     if (mapRequest === request) mapRequest = null;
   }
+}
+
+async function loadTerrain() {
+  const data = chart.data;
+  if (!data || data.map_id !== selection.map || data.id !== selection.region) return;
+  const palette = $("wall-palette").value;
+  if (!data.layers.length) {
+    showMessage("");
+    return;
+  }
+  terrainRequest?.abort();
+  const controller = new AbortController();
+  terrainRequest = controller;
+  const signal = controller.signal;
+  showMessage("正在载入地图图层…");
+  const results = await Promise.allSettled(data.layers.map(async (layer) => {
+    const path = new URL(layer.image, location.origin);
+    path.searchParams.set("palette", palette);
+    const blob = await (await fetchLocal(path, signal)).blob();
+    const url = URL.createObjectURL(blob);
+    try {
+      const decoded = new Image();
+      decoded.src = url;
+      await decoded.decode();
+      return {layer: layer.id, url};
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
+  }));
+  const images = results.filter(result => result.status === "fulfilled").map(result => result.value);
+  if (terrainRequest === controller) terrainRequest = null;
+  if (signal.aborted || data !== chart.data) {
+    images.forEach(({url}) => URL.revokeObjectURL(url));
+    return;
+  }
+  if (images.length) {
+    chart.clearImages();
+    const visibleRooms = $("spoilers").checked ? roomLog() : null;
+    for (const {layer, url} of images) {
+      const image = chart.addImage(layer, url);
+      chart.toggleImage({layer, image}, $("layer").value, visibleRooms);
+    }
+  }
+  showMessage(images.length < results.length ? "部分地图图层不可用。" : "");
 }
 
 function playerOnChart() {
@@ -313,11 +347,11 @@ function draw(force = false) {
   const players = data.map_id === lastState?.map_id ? packet.players.filter((entry) =>
     data.id === (entry.region ?? packet.region)?.toUpperCase() && entry.mapping?.point) : [];
   const pin = playerOnChart() ? primary : null;
-  chart.setPlayers(players, pin, live && packet?.status === "playing", !live, follow && live && !force);
+  chart.setPlayers(players, pin, live && packet?.status === "playing", !live, follow && live);
   if (force) chart.renderRoute(route?.map === data.map_id && route?.region === data.id ? route : null);
   const currentTrail = [];
   const trackRoom = `${data.map_id}/${data.id}/${pin?.mapping.room}`;
-  if ($("trail").checked && pin?.mapping.precision === "position") {
+  if ($("trail").checked && hasRoomPoint(pin?.mapping)) {
     for (let i = track.length - 1; i >= 0 && track[i].key === trackRoom; i -= 1) {
       currentTrail.unshift(chart.point(pin.mapping.room, track[i].point));
     }
@@ -340,7 +374,7 @@ function remember(state, player) {
   const key = state.map_id + "/" + (player.region ?? packet.region).toUpperCase();
   if (!visited.has(key)) visited.set(key, new Set());
   visited.get(key).add(player.mapping.room);
-  if (player.mapping.precision !== "position" || packet.status !== "playing") return;
+  if (!hasRoomPoint(player.mapping) || packet.status !== "playing") return;
   const room = key + "/" + player.mapping.room;
   const last = track.at(-1);
   const point = player.mapping.point;
@@ -364,7 +398,8 @@ function updateStatus() {
   setText("source", packet?.source === "simulator" ? "模拟模式" : "真实游戏");
   setText("room", player?.room || "—");
   setText("hud-room", player?.room || "等待位置");
-  setText("coords", player ? `X ${player.x?.toFixed(1) ?? "—"}  Y ${player.y?.toFixed(1) ?? "—"}` : "X —  Y —");
+  setText("coords", player?.mapping?.precision === "shortcut" ? `管道格 X ${player.shortcut_tile_x}  Y ${player.shortcut_tile_y}`
+    : `X ${player?.x?.toFixed(1) ?? "—"}  Y ${player?.y?.toFixed(1) ?? "—"}`);
   setText("precision", player ? precisionNames[player.mapping?.precision] || "地图不支持" : "等待位置");
   const motion = player?.alive === false ? "已死亡" : player?.in_shortcut ? "通过管道" : statusNames[packet?.status];
   const mode = gameModes[packet?.game_mode];
@@ -395,15 +430,34 @@ function describeFrame() {
 }
 setInterval(describeFrame, 750);
 
+function preserveShortcutTracking(state) {
+  const packet = state.telemetry;
+  const nextAnchors = new Map();
+  const sameSession = packet?.session_id === lastState?.telemetry?.session_id && state.map_id === lastState?.map_id;
+  if (packet) packet.players = packet.players.map(player => {
+    const saved = sameSession ? shortcutAnchors.get(player.id) : null;
+    if (hasRoomPoint(player.mapping)) {
+      nextAnchors.set(player.id, {mapping: player.mapping, region: player.region ?? packet.region});
+      return player;
+    }
+    if (!player.in_shortcut || !saved) return player;
+    nextAnchors.set(player.id, saved);
+    return {...player, room: saved.mapping.room, region: saved.region, mapping: {...saved.mapping, precision: "held"}};
+  });
+  shortcutAnchors = nextAnchors;
+}
+
 function connect() {
   clearTimeout(reconnectTimer);
   if (websocket) {
     websocket.onclose = null;
+    websocket.onopen = null;
+    websocket.onmessage = null;
     websocket.close();
   }
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const protocols = token ? ["sluggps.v1", "token." + token] : ["sluggps.v1"];
-  const socket = new WebSocket(protocol + "//" + location.host + "/ws/live", protocols);
+  const socket = new WebSocket(`${protocol}//${location.host}/ws/live?hz=${$("refresh-rate").value}`, protocols);
   websocket = socket;
   socket.onopen = () => {
     retryDelay = 400;
@@ -412,6 +466,7 @@ function connect() {
   };
   socket.onmessage = ({data}) => {
     const message = JSON.parse(data);
+    preserveShortcutTracking(message);
     lastState = message;
     const players = message.telemetry?.players || [];
     primary = players.find((entry) => entry.is_local === true && entry.realized)
@@ -614,7 +669,7 @@ const dockedPanels = preference("dockedPanels", {});
 function renderSidebar() {
   let count = 0;
   for (const {id, home, content, hud, setting, button} of hudPanels) {
-    const docked = sidebarCollapsed || Boolean(dockedPanels[id]);
+    const docked = Boolean(dockedPanels[id]);
     const target = docked ? hud : home;
     if (content.parentElement !== target) {
       hud.open = false;
@@ -630,19 +685,15 @@ function renderSidebar() {
     button.textContent = docked ? "↙" : "↗";
   }
   $("map-hud").hidden = count === 0;
-  const hidden = count === hudPanels.length;
+  const hidden = sidebarCollapsed || count === hudPanels.length;
   document.body.dataset.sidebar = hidden ? "hidden" : "shown";
   $("toggle-sidebar").setAttribute("aria-expanded", String(!hidden));
   $("toggle-sidebar").setAttribute("aria-label", hidden ? "显示侧栏" : "折叠侧栏");
+  $("toggle-sidebar").disabled = count === hudPanels.length;
 }
 
 function dockPanel(id, docked) {
-  if (sidebarCollapsed) {
-    sidebarCollapsed = false;
-    for (const panel of hudPanels) dockedPanels[panel.id] = true;
-  }
   dockedPanels[id] = docked;
-  save("sidebarCollapsed", sidebarCollapsed);
   save("dockedPanels", dockedPanels);
   renderSidebar();
 }
@@ -651,6 +702,10 @@ for (const {id, hud, setting, button} of hudPanels) {
   setting.addEventListener("change", () => dockPanel(id, setting.checked));
   button.addEventListener("click", () => {
     const docked = hud.hidden;
+    if (!docked) {
+      sidebarCollapsed = false;
+      save("sidebarCollapsed", false);
+    }
     dockPanel(id, docked);
     (docked ? hud.firstElementChild : button).focus();
   });
@@ -661,11 +716,7 @@ $("layer-panel").addEventListener("toggle", () => {
 });
 renderSidebar();
 $("toggle-sidebar").addEventListener("click", () => {
-  sidebarCollapsed = document.body.dataset.sidebar !== "hidden";
-  if (!sidebarCollapsed && hudPanels.every(({id}) => dockedPanels[id])) {
-    for (const {id} of hudPanels) dockedPanels[id] = false;
-  }
-  save("dockedPanels", dockedPanels);
+  sidebarCollapsed = !sidebarCollapsed;
   save("sidebarCollapsed", sidebarCollapsed);
   renderSidebar();
 });

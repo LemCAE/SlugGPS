@@ -46,7 +46,15 @@ export class Chart {
       zoomControl: false, attributionControl: false, preferCanvas: true
     }).setView([0, 0], 0);
     this.map.on("dragstart boxzoomstart", onDrag);
-    new ResizeObserver(() => this.map.invalidateSize({pan: false})).observe(this.map.getContainer());
+    this.map.on("zoomstart", () => { this.zooming = true; });
+    this.map.on("zoomend", () => {
+      this.zooming = false;
+      this.centerPlayer();
+    });
+    new ResizeObserver(() => {
+      this.map.invalidateSize({pan: false});
+      this.centerPlayer();
+    }).observe(this.map.getContainer());
     [0, 1, 2, "flat"].forEach((depth, index) => {
       const pane = this.map.createPane("terrain-" + depth);
       pane.style.zIndex = 230 + index;
@@ -66,10 +74,10 @@ export class Chart {
 
   clear() {
     this.stop();
+    this.followId = null;
     this.players.forEach(({marker}) => marker.remove());
     this.players.clear();
-    this.images.forEach(({image, url}) => { image.remove(); URL.revokeObjectURL(url); });
-    this.images = [];
+    this.clearImages();
     for (const group of [this.paths, this.rooms, this.poi, this.navigation, this.endpoint]) group.clearLayers();
     this.region = null;
     this.data = null;
@@ -149,6 +157,11 @@ export class Chart {
     const image = L.imageOverlay(url, this.data.bounds, {pane: "terrain-" + layer, alt: ""});
     this.images.push({layer, image, url});
     return image;
+  }
+
+  clearImages() {
+    this.images.forEach(({image, url}) => { image.remove(); URL.revokeObjectURL(url); });
+    this.images = [];
   }
 
   paint(layer, showPoi, visibleRooms, showConnections, roomSymbols, preview) {
@@ -255,14 +268,17 @@ export class Chart {
 
   setPlayers(players, primary, moving, stale, follow) {
     const visible = new Set();
+    const now = performance.now();
     for (const player of players) {
       const mapping = player.mapping;
       if (!mapping?.point || !this.painted?.has(mapping.room)) continue;
-      const point = this.point(mapping.room, mapping.point);
-      const key = `${mapping.room}/${mapping.precision}`;
-      const style = "slug-marker" + (player.id === primary?.id ? "" : " remote") +
-        (mapping.precision === "room" ? " room-only" : "") + (stale ? " stale" : "");
       let entry = this.players.get(player.id);
+      const located = mapping.precision === "position" || mapping.precision === "shortcut";
+      const previousPoint = entry?.room === mapping.room ? entry.lastLocated : null;
+      const point = this.point(mapping.room, mapping.point);
+      const style = "slug-marker" + (player.id === primary?.id ? "" : " remote") +
+        (mapping.precision === "room" || mapping.precision === "held" ? " room-only" : "") +
+        (mapping.precision === "shortcut" ? " in-pipe" : "") + (stale ? " stale" : "");
       if (!entry) {
         entry = {marker: L.marker(point, {interactive: false, keyboard: false, zIndexOffset: 1000})};
         entry.marker.setIcon(L.divIcon({className: style, iconSize: [13, 13]})).addTo(this.map);
@@ -270,19 +286,25 @@ export class Chart {
       }
       visible.add(player.id);
       if (entry.style !== style) entry.marker.setIcon(L.divIcon({className: style, iconSize: [13, 13]}));
-      const interpolate = moving && mapping.precision === "position" && key === entry.key && !mediaMotion.matches;
+      const interpolate = moving && (located || mapping.precision === "held") && previousPoint && !mediaMotion.matches;
       const unchanged = entry.target && entry.target[0] === point[0] && entry.target[1] === point[1];
+      if (entry.mapping !== mapping) {
+        entry.duration = entry.sampledAt === undefined ? 86 : Math.min(500, Math.max(25, now - entry.sampledAt));
+        entry.sampledAt = now;
+      }
       if (interpolate && !unchanged) {
         const from = entry.marker.getLatLng();
         entry.from = [from.lat, from.lng];
-        entry.since = performance.now();
+        entry.since = now;
       } else if (!interpolate) {
         entry.marker.setLatLng(point);
         entry.from = null;
       }
       entry.target = point;
       entry.style = style;
-      entry.key = key;
+      entry.mapping = mapping;
+      entry.room = mapping.room;
+      entry.lastLocated = located ? point : previousPoint;
     }
     this.players.forEach((entry, id) => {
       if (!visible.has(id)) {
@@ -290,12 +312,27 @@ export class Chart {
         this.players.delete(id);
       }
     });
-    if (follow && this.players.has(primary?.id)) {
-      this.keepInView(this.players.get(primary.id).target);
-    }
+    this.followId = follow ? primary?.id : null;
+    this.centerPlayer();
     if (!moving) this.stop();
     else if (!this.frame && [...this.players.values()].some((entry) => entry.from)) this.animate();
     this.activeRoom = primary?.mapping?.room;
+  }
+
+  centerPlayer() {
+    const marker = this.players?.get(this.followId)?.marker;
+    if (!marker || this.zooming) return;
+    const middle = this.map.getSize().divideBy(2).round();
+    const offset = this.map.latLngToContainerPoint(marker.getLatLng()).subtract(middle);
+    if (offset.x || offset.y) this.map.panBy(offset, {animate: false});
+  }
+
+  setFollowMode(enabled) {
+    const zoomAnchor = enabled ? "center" : true;
+    this.map.options.scrollWheelZoom = zoomAnchor;
+    this.map.options.touchZoom = zoomAnchor;
+    this.map.options.doubleClickZoom = zoomAnchor;
+    if (!enabled) this.followId = null;
   }
 
   animate() {
@@ -304,11 +341,12 @@ export class Chart {
       let more = false;
       for (const entry of this.players.values()) {
         if (!entry.from) continue;
-        const fraction = Math.min(1, (now - entry.since) / 86);
+        const fraction = Math.min(1, (now - entry.since) / entry.duration);
         entry.marker.setLatLng(entry.from.map((coord, index) => coord + (entry.target[index] - coord) * fraction));
         if (fraction === 1) entry.from = null;
         else more = true;
       }
+      this.centerPlayer();
       if (more) this.animate();
     });
   }

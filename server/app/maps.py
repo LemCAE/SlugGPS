@@ -295,13 +295,15 @@ class InstalledMapProvider:
             "source": "installed_game", "version": self.version,
         }
 
-    def layer_image(self, map_id, code, layer):
+    def layer_image(self, map_id, code, layer, palette_mode="light-walls"):
         files = self.files(map_id, code)
         if not files or layer not in range(3):
             return None
         atlas = files[0]
         info = atlas.stat()
         key = f"v2|{atlas}|{info.st_mtime_ns}|{info.st_size}|{layer}"
+        if palette_mode == "dark-walls":
+            key += "|dark-walls"
         output = self.cache / (sha256(key.encode()).hexdigest() + ".png")
         if output.is_file():
             return output
@@ -309,6 +311,9 @@ class InstalledMapProvider:
         palette = [(0, 0, 0, 0)] * 256
         palette[:8] = [(0, 0, 0, 0), (83, 112, 107, 255), (38, 67, 63, 240), (63, 91, 83, 245),
                        (64, 121, 128, 255), (48, 97, 105, 246), (50, 82, 76, 245), (58, 93, 94, 240)]
+        if palette_mode == "dark-walls":
+            solid, air = palette[1:3]
+            palette[1:3] = [(*air[:3], solid[3]), (*solid[:3], air[3])]
         with Image.open(atlas) as image:
             width, full_height = image.size
             if full_height % 3:
@@ -349,15 +354,20 @@ class InstalledMapProvider:
         room = region["rooms"].get(player.room.upper()) if region else None
         if not room:
             return {"precision": "unavailable"}
-        exact = (
+        matching_room = (
             region["source"] == "installed_game" and self.version is not None and game_version == self.version
-            and player.realized is True and player.in_shortcut is False
+            and player.realized is True
             and (room["width"], room["height"]) == (player.width_tiles, player.height_tiles)
-            and player.x is not None and 0 <= player.x <= room["width"] * 20
-            and player.y is not None and 0 <= player.y <= room["height"] * 20
         )
-        return {"precision": "position" if exact else "room", "room": room["id"], "layer": room["layer"],
-                "point": position(room, player.x, player.y) if exact else center(room)}
+        precision, point = "room", center(room)
+        if matching_room and player.in_shortcut is True:
+            x, y = player.shortcut_tile_x, player.shortcut_tile_y
+            if x is not None and y is not None and x < room["width"] and y < room["height"]:
+                precision, point = "shortcut", position(room, x * 20 + 10, y * 20 + 10)
+        elif (matching_room and player.in_shortcut is False and player.x is not None and player.y is not None
+              and 0 <= player.x <= room["width"] * 20 and 0 <= player.y <= room["height"] * 20):
+            precision, point = "position", position(room, player.x, player.y)
+        return {"precision": precision, "room": room["id"], "layer": room["layer"], "point": point}
 
 
 def find_route(region, start, target):

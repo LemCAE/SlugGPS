@@ -7,6 +7,7 @@ MAX_PACKET = 8192
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=96, pattern=r"^[A-Za-z0-9_. -]+$")]
 Number = Annotated[float, Field(allow_inf_nan=False)]
 Size = Annotated[int, Field(ge=1, le=10000)]
+Tile = Annotated[int, Field(ge=0, lt=10000)]
 
 
 class Message(BaseModel):
@@ -24,6 +25,8 @@ class Player(Message):
     height_tiles: Size | None = None
     alive: bool | None = None
     in_shortcut: bool | None = None
+    shortcut_tile_x: Tile | None = None
+    shortcut_tile_y: Tile | None = None
     realized: bool | None = None
     food: int | None = None
     food_required: int | None = None

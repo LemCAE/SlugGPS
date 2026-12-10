@@ -24,9 +24,9 @@ async (page) => {
   const stage = await page.request.post(origin + "/__test/stage/industrial-route");
   assert(stage.ok(), "Unable to start industrial route fixture");
   await page.setViewportSize({width: 1280, height: 800});
-  await page.goto(origin);
+  await page.goto(origin + "/__test/preferences");
   await page.evaluate(() => localStorage.clear());
-  await page.reload();
+  await page.goto(origin);
   await page.waitForFunction(() => document.querySelector("#campaign").value === "downpour-white"
     && document.querySelector("#map-message").hidden && document.querySelectorAll("#map img.leaflet-image-layer").length === 3);
   const overview = await imageState();
@@ -111,6 +111,10 @@ async (page) => {
   await page.locator('#hud-browse [data-dock="browse"]').click();
   assert(await page.locator("#sidebar #panel-browse").count() === 1, "Browse panel did not restore");
   await page.locator("#toggle-sidebar").click();
+  assert(!await page.locator("#hud-navigate").isVisible(), "Closing the sidebar enabled the navigation HUD");
+  await settings(true);
+  await page.locator("#dock-navigate").check();
+  await settings(false);
   await page.locator("#hud-navigate summary").getByText("庇护所").waitFor();
   await page.locator("#hud-navigate summary").click();
   await routeNote.filter({hasText: "前往 HI_S02"}).waitFor();

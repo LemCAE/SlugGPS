@@ -54,9 +54,9 @@ async (page) => {
   monitor(page);
   await stage("initial");
   await page.setViewportSize({width: 1920, height: 1080});
-  await page.goto(origin);
+  await page.goto(origin + "/__test/preferences");
   await page.evaluate(() => localStorage.clear());
-  await page.reload();
+  await page.goto(origin);
   await text(page, "room", "SU_A22");
   await text(page, "source", "模拟模式");
   await text(page, "precision", "精确定位");
@@ -151,7 +151,7 @@ async (page) => {
     await page.waitForTimeout(380);
     assert(await marker(page).evaluate(node => node.style.transform) === before, "Paused marker moved");
     await stage("shortcut");
-    await text(page, "precision", "房间级定位");
+    await text(page, "precision", "最后确认位置");
     await text(page, "game-status", "通过管道");
     await stage("unknown-room");
     await text(page, "precision", "地图不支持");

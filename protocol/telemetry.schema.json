@@ -127,6 +127,34 @@
           "default": null,
           "title": "In Shortcut"
         },
+        "shortcut_tile_x": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shortcut Tile X"
+        },
+        "shortcut_tile_y": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shortcut Tile Y"
+        },
         "realized": {
           "anyOf": [
             {

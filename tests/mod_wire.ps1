@@ -6,13 +6,22 @@ $udp.Client.ReceiveTimeout = 3000
 $publicInstance = [Reflection.BindingFlags]'Instance, Public'
 $internalInstance = [Reflection.BindingFlags]'Instance, NonPublic'
 $snapshotType = $assembly.GetType('SlugGPS.Snapshot', $true)
+$playerType = $assembly.GetType('SlugGPS.PlayerSample', $true)
 $senderType = $assembly.GetType('SlugGPS.Sender', $true)
 $sender = $senderType.GetConstructors($internalInstance)[0].Invoke([object[]]@($udp.Client.LocalEndPoint.Port))
 try {
     $packet = [Activator]::CreateInstance($snapshotType, $true)
     $snapshotType.GetField('session_id', $publicInstance).SetValue($packet, 'wire-smoke-test')
     $snapshotType.GetField('sequence', $publicInstance).SetValue($packet, [long]1)
-    $snapshotType.GetField('status', $publicInstance).SetValue($packet, 'menu')
+    $snapshotType.GetField('status', $publicInstance).SetValue($packet, 'playing')
+    $player = [Activator]::CreateInstance($playerType, $true)
+    $playerType.GetField('id', $publicInstance).SetValue($player, 'wire-player')
+    $playerType.GetField('in_shortcut', $publicInstance).SetValue($player, $true)
+    $playerType.GetField('shortcut_tile_x', $publicInstance).SetValue($player, 3)
+    $playerType.GetField('shortcut_tile_y', $publicInstance).SetValue($player, 2)
+    $players = [Array]::CreateInstance($playerType, 1)
+    $players.SetValue($player, 0)
+    $snapshotType.GetField('players', $publicInstance).SetValue($packet, $players)
     $senderType.GetMethod('Publish', $internalInstance).Invoke($sender, [object[]]@($packet))
     $endpoint = [Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 0)
     foreach ($type in 'hello', 'snapshot') {
@@ -21,6 +30,9 @@ try {
         $message = $json | ConvertFrom-Json
         if ($message.type -ne $type -or $message.source -ne 'game' -or $message.game_version -ne 'v1.11.8') {
             throw "Unexpected message: $json"
+        }
+        if ($type -eq 'snapshot' -and ($message.players[0].shortcut_tile_x -ne 3 -or $message.players[0].shortcut_tile_y -ne 2)) {
+            throw "Missing shortcut tile: $json"
         }
         $json
     }

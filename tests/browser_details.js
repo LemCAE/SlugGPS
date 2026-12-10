@@ -46,9 +46,9 @@ async (page) => {
   const prep = async () => {
     await page.setViewportSize({width: 1280, height: 800});
     await page.bringToFront();
-    await page.goto(origin);
+    await page.goto(origin + "/__test/preferences");
     await page.evaluate(() => localStorage.clear());
-    await page.reload();
+    await page.goto(origin);
     await page.waitForFunction(() =>
       [...document.querySelectorAll(".leaflet-image-layer")].filter(image => image.naturalWidth).length === 3);
   };

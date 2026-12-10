@@ -12,9 +12,10 @@ import re
 import socket
 import subprocess
 import sys
+from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 import uvicorn
@@ -207,9 +208,9 @@ def create_app(provider, settings=Settings()):
                             headers={"Cache-Control": "public, max-age=3600"})
 
     @app.get("/api/maps/{map_id}/regions/{code}/layers/{layer}.png")
-    def layer_image(map_id: str, code: str, layer: int):
+    def layer_image(map_id: str, code: str, layer: int, palette: Literal["light-walls", "dark-walls"] = "light-walls"):
         try:
-            file = provider.layer_image(map_id, code.upper(), layer)
+            file = provider.layer_image(map_id, code.upper(), layer, palette)
         except (OSError, ValueError) as exc:
             LOG.warning("Map image failed for %s/%s/%d: %s", map_id, code, layer, exc)
             raise HTTPException(503, "map_image_failed") from exc
@@ -219,9 +220,9 @@ def create_app(provider, settings=Settings()):
                             headers={"Cache-Control": "private, max-age=3600"})
 
     @app.get("/api/maps/{map_id}/regions/{code}/layers/flat.svg")
-    def flat_image(map_id: str, code: str):
+    def flat_image(map_id: str, code: str, palette: Literal["light-walls", "dark-walls"] = "light-walls"):
         get_region(map_id, code)
-        svg = details.flat_image(map_id, code.upper())
+        svg = details.flat_image(map_id, code.upper(), palette)
         if svg is None:
             raise HTTPException(404, "unknown_layer")
         return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "private, max-age=3600"})
@@ -241,7 +242,7 @@ def create_app(provider, settings=Settings()):
             raise HTTPException(404, str(exc)) from exc
 
     @app.websocket("/ws/live")
-    async def live(ws: WebSocket):
+    async def live(ws: WebSocket, hz: int | None = Query(default=None, ge=2, le=30)):
         protocols = ws.scope["subprotocols"]
         candidate = next((item[6:] for item in protocols if item.startswith("token.")), None)
         if not same_origin(ws.headers, ws.url.scheme) or not equal_token(settings.token, candidate):
@@ -254,18 +255,30 @@ def create_app(provider, settings=Settings()):
                 pass
 
         reader = asyncio.create_task(read_disconnect())
-        previous = None
+        previous = previous_transition = None
+        next_frame = 0.0
+        loop = asyncio.get_running_loop()
         try:
             while not reader.done():
                 event = sessions.changed
                 snapshot = current()
                 sample = snapshot["telemetry"] or {}
                 key = (sample.get("session_id"), sample.get("sequence"), snapshot["connection"])
+                timeout = 0.25
                 if key != previous:
-                    await asyncio.wait_for(ws.send_json(snapshot), timeout=3)
-                    previous = key
+                    transition = (key[0], key[2], sample.get("source"), sample.get("status"), sample.get("region"),
+                                  tuple((player["id"], player["room"], player["in_shortcut"], player["alive"],
+                                         player.get("mapping", {}).get("precision")) for player in sample.get("players", ())))
+                    remaining = next_frame - loop.time()
+                    if hz is None or transition != previous_transition or remaining <= 0:
+                        await asyncio.wait_for(ws.send_json(snapshot), timeout=3)
+                        previous, previous_transition = key, transition
+                        if hz is not None:
+                            next_frame = loop.time() + 1 / hz
+                    else:
+                        timeout = min(timeout, remaining)
                 with suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(event.wait(), timeout=0.25)
+                    await asyncio.wait_for(event.wait(), timeout=timeout)
         except (WebSocketDisconnect, OSError, asyncio.TimeoutError):
             pass
         finally:

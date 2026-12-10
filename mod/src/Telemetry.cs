@@ -31,6 +31,7 @@ namespace SlugGPS
         [DataMember] public bool? is_local, alive, in_shortcut, realized;
         [DataMember] public float? x, y;
         [DataMember] public int? width_tiles, height_tiles, food, food_required, food_max;
+        [DataMember(EmitDefaultValue = false)] public int? shortcut_tile_x, shortcut_tile_y;
     }
 
     internal sealed class Sender : IDisposable

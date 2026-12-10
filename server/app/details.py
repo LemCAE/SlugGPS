@@ -227,11 +227,12 @@ class InstalledDetails:
         return parse_world(world, campaign), tags, spawns
 
     @lru_cache(maxsize=8)
-    def flat_image(self, map_id, code):
+    def flat_image(self, map_id, code, palette="light-walls"):
         region = self.maps.region(map_id, code)
         if not region or not region.get("flat"):
             return None
         height, width = region["flat"]["bounds"][1]
+        walls, air = ("#233833", "#53706b") if palette == "dark-walls" else ("#53706b", "#233833")
         parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">']
         for room in region["rooms"].values():
             y, x = room["flat"]
@@ -240,10 +241,10 @@ class InstalledDetails:
             detail = self.room_detail(map_id, code, room["id"])
             geometry = detail.get("geometry")
             if geometry:
-                parts.append(f'<rect width="{w}" height="{h}" fill="#233833"/>')
+                parts.append(f'<rect width="{w}" height="{h}" fill="{air}"/>')
                 if (water := geometry["water"]) is not None:
                     parts.append(f'<rect width="{w}" y="{h - water - 1}" height="{water + 1}" fill="#315758"/>')
-                for key, fill in (("background", "#2c4540"), ("walls", "#53706b")):
+                for key, fill in (("background", "#2c4540"), ("walls", walls)):
                     if geometry[key]:
                         parts.append(f'<path fill="{fill}" d="{geometry[key]}"/>')
             else:

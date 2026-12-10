@@ -55,14 +55,16 @@
     </aside>
     <section class="viewport" aria-label="交互地图">
       <div id="map"></div>
-      <div class="place" aria-live="polite">
-        <div class="place-name"><span id="region-code">—</span><h1 id="region-name">地图</h1></div>
-        <p><span id="region-en"></span><span id="detail-indicator"></span><span id="map-source" hidden>社区预览</span></p>
-      </div>
-      <div id="map-hud" class="map-hud" aria-label="地图 HUD" hidden>
-        <details id="hud-live" name="map-hud" hidden><summary><span aria-hidden="true">⊙</span><strong id="hud-room">等待位置</strong><span id="hud-rain" hidden></span></summary></details>
-        <details id="hud-browse" name="map-hud" hidden><summary>浏览地图</summary></details>
-        <details id="hud-navigate" name="map-hud" hidden><summary>导航<span id="hud-destination" hidden></span></summary></details>
+      <div class="map-head">
+        <div id="map-hud" class="map-hud" aria-label="地图 HUD" hidden>
+          <details id="hud-live" name="map-hud" hidden><summary><span aria-hidden="true">⊙</span><strong id="hud-room">等待位置</strong><span id="hud-rain" hidden></span></summary></details>
+          <details id="hud-browse" name="map-hud" hidden><summary>浏览地图</summary></details>
+          <details id="hud-navigate" name="map-hud" hidden><summary>导航<span id="hud-destination" hidden></span></summary></details>
+        </div>
+        <div class="place" aria-live="polite">
+          <div class="place-name"><span id="region-code">—</span><h1 id="region-name">地图</h1></div>
+          <p><span id="region-en"></span><span id="detail-indicator"></span><span id="map-source" hidden>社区预览</span></p>
+        </div>
       </div>
       <div class="map-controls" aria-label="地图工具">
         <div class="control-stack">
@@ -112,6 +114,8 @@
                 </div>
                 <button id="access" class="quiet" hidden>设置访问令牌</button>
               </fieldset>
+              <label class="layer-field">刷新上限<select id="refresh-rate"><option value="2">2 Hz</option><option value="5">5 Hz</option><option value="10" selected>10 Hz</option><option value="20">20 Hz</option><option value="30">30 Hz</option></select></label>
+              <label class="layer-field">墙壁明暗<select id="wall-palette"><option value="light-walls">亮墙 · 暗空地</option><option value="dark-walls">暗墙 · 亮空地</option></select></label>
               <label class="layer-field">细节密度<select id="detail-level"><option value="auto">随缩放自动调整</option><option value="overview">区域总览</option><option value="browse">房间浏览</option><option value="detail">房间细节</option></select></label>
               <label class="layer-field">跟随换房<select id="room-follow"><option value="pan">平移并保持缩放</option><option value="fit">适配新房间尺寸</option></select></label>
               <fieldset class="settings-group">
