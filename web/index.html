@@ -74,7 +74,7 @@
       </div>
       <div class="map-controls" aria-label="地图工具">
         <div class="control-stack">
-          <button id="follow" aria-pressed="true" title="开启或暂停自动跟随"><span aria-hidden="true">⌁</span>跟随</button>
+          <button id="follow" aria-pressed="true" title="开启或暂停平稳跟随"><span aria-hidden="true">⌁</span>跟随</button>
           <button id="locate" title="回到玩家位置"><span aria-hidden="true">⊙</span>定位</button>
           <button id="focus-room" title="聚焦当前房间" aria-label="聚焦当前房间"><span aria-hidden="true">▣</span>房间</button>
         </div>
@@ -92,6 +92,7 @@
           <button id="immersive" title="切换纯地图模式" aria-label="切换纯地图模式" aria-pressed="false">⌗</button>
         </div>
       </div>
+      <button id="route-edge" class="route-edge" type="button" hidden><span aria-hidden="true">➜</span><span></span></button>
       <div id="map-message" class="map-message" role="status" hidden></div>
       <div class="map-footer">
         <div class="legend" aria-label="地图图例">
@@ -124,7 +125,7 @@
               <label class="layer-field">墙壁明暗<select id="wall-palette" aria-describedby="wall-palette-note"><option value="light-walls">亮墙 · 暗空地</option><option value="dark-walls">暗墙 · 亮空地</option></select></label>
               <p id="wall-palette-note" hidden></p>
               <label class="layer-field">细节密度<select id="detail-level"><option value="auto">随缩放自动调整</option><option value="overview">区域总览</option><option value="browse">房间浏览</option><option value="detail">房间细节</option></select></label>
-              <label class="layer-field">跟随换房<select id="room-follow"><option value="pan">平移并保持缩放</option><option value="fit">适配新房间尺寸</option></select></label>
+              <label class="layer-field">跟随换房<select id="room-follow"><option value="fit">优先显示完整房间</option><option value="pan">平移并保持缩放</option></select></label>
               <fieldset class="settings-group">
                 <legend>管道标记</legend>
                 <div class="layer-grid">

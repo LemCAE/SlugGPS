@@ -4,10 +4,10 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-from server.app.details import InstalledDetails, read_objects, world_details
+from server.app.details import InstalledDetails, read_objects, special_groups, world_details
 from server.app.main import Settings, create_app
-from server.app.maps import InstalledMapProvider, campaign_matches
-from server.app.room_geometry import load_room
+from server.app.maps import InstalledMapProvider, campaign_matches, find_region_route
+from server.app.room_geometry import load_room, navigation_topology
 from tests.test_core import make_provider
 from tools.discovery import locate_game
 
@@ -87,6 +87,30 @@ class DetailFixtures(unittest.TestCase):
             self.assertNotIn("geometry", lean)
             self.assertEqual(client.get(url, params={"rooms": ",".join(str(i) for i in range(21))}).status_code, 400)
 
+    def test_split_room_blocks_routes_from_the_wrong_side(self):
+        provider = make_provider(self.root)
+        layout = provider.base / "su/map_su.txt"
+        layout.write_text(layout.read_text().replace("Connection: B,C,2,1", "Connection: B,C,10,1"))
+        tiles = {(6, y): "1" for y in range(9)}
+        tiles.update({(1, 2): "4,3", (0, 2): "1,4", (10, 1): "4,3", (11, 1): "1,4"})
+        room_file(provider.base / "b-rooms/b.txt", 15, 9, tiles)
+        with TestClient(create_app(provider, Settings(udp_port=0))) as client:
+            params = dict(map_id="white", region="SU", target="C")
+            self.assertEqual(client.get("/api/route", params=dict(params, start="A")).json()["detail"], "no_route")
+            for x, code in ((3, 404), (12, 200)):
+                response = client.get("/api/route", params=dict(params, start="B", start_tile_x=x, start_tile_y=1))
+                self.assertEqual(response.status_code, code)
+
+    def test_shortcuts_connect_separate_open_areas_and_grass_forms_patches(self):
+        path = self.root / "shortcut.txt"
+        tiles = {(3, y): "1" for y in range(5)}
+        tiles.update({(2, 2): "4,3", (3, 2): "1,3", (4, 2): "4,3"})
+        room_file(path, 7, 5, tiles)
+        topology = navigation_topology(path)
+        self.assertEqual(topology.zone(1, 1), topology.zone(5, 1))
+        self.assertEqual(list(special_groups([("wormgrass", (x, 0)) for x in (1, 2, 3, 7)])),
+                         [("wormgrass", (2, 0), 3), ("wormgrass", (7, 0), 1)])
+
 
 class InstalledDetailsTests(unittest.TestCase):
     @classmethod
@@ -126,3 +150,13 @@ class InstalledDetailsTests(unittest.TestCase):
         self.assertEqual(crossing["tile"], (45, 9))
         self.assertEqual(crossing["target"]["region"], "HI")
         self.assertEqual(crossing["target"]["next_room"], "HI_B04")
+
+    def test_farm_arrays_split_and_rain_deer_conditions(self):
+        region = self.data.maps.region("white", "LF")
+        split = {edge["target"]: edge["exit"] for edge in region["connections"]["LF_A11"]}
+        self.assertIsNone(self.data.traversal("white", "LF", "LF_A11", split["LF_A13"], split["LF_D04"]))
+        route = find_region_route(self.data.maps, "white", "LF", "LF_A13", "LF", "LF_D04", details=self.data)
+        self.assertNotEqual(route["rooms"], ["LF_A13", "LF_A11", "LF_D04"])
+        grass = {edge["target"]: edge["exit"] for edge in region["connections"]["LF_H01"]}
+        self.assertIn("rain_deer", self.data.traversal("white", "LF", "LF_H01", grass["LF_A03"], grass["LF_A05"]))
+        self.assertIn("ascent", self.data.traversal("white", "LF", "LF_H01", grass["LF_A05"], grass["LF_A03"]))

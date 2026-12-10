@@ -47,7 +47,10 @@ async (page) => {
     await page.setViewportSize({width: 1280, height: 800});
     await page.bringToFront();
     await page.goto(origin + "/__test/preferences");
-    await page.evaluate(() => localStorage.clear());
+    await page.evaluate(() => {
+      localStorage.clear();
+      localStorage.setItem("sluggps.room-follow", JSON.stringify("pan"));
+    });
     await page.goto(origin);
     await page.waitForFunction(() =>
       [...document.querySelectorAll(".leaflet-image-layer")].filter(image => image.naturalWidth).length === 3);
@@ -125,12 +128,28 @@ async (page) => {
   await page.locator(".leaflet-popup").getByRole("button", {name:"前往 GATE_SU_HI · HI"}).click();
   await text("region-code", "HI");
   await page.locator(".endpoint-highlight").waitFor();
+  await page.locator("#fit").click();
+  await level("overview");
+  await page.locator('.symbol-poi[title="庇护所入口 · HI_S03"]').waitFor();
+  assert(!await page.locator('.symbol-poi[title="HI_S03"]').count(), "Overview marked the inside of the shelter");
   await searchRoom("HI_B04");
-  await node("HI_B04", "exit", "8:5").click();
+  const shelter = node("HI_B04", "exit", "8:5");
+  assert((await shelter.getAttribute("title")).startsWith("庇护所入口 · HI_S03"), "Shelter icon did not replace the pipe entrance");
+  assert(await shelter.locator("img").getAttribute("src") === await page.locator('[data-symbol="shelter"] img').getAttribute("src"),
+    "The pipe entrance showed a different icon from the shelter legend");
+  assert(!await page.locator('.symbol-poi[title="庇护所入口 · HI_S03"]').count(), "Detailed entrance retained a duplicate overview icon");
+  await shelter.click();
   await page.locator(".leaflet-popup").getByRole("button", {name:"前往 HI_S03"}).waitFor();
   await page.screenshot({path: folder + "/phase2-hi-room.png", animations:"disabled"});
   await page.locator(".leaflet-popup").getByRole("button", {name:"前往 HI_S03"}).click();
   await geometry("HI_S03").waitFor();
+  assert(!await node("HI_S03", "exit").count(), "The save marker remained inside HI_S03");
+  await showLayerPanel(true);
+  await page.locator("#poi").uncheck();
+  await node("HI_S03", "exit").waitFor();
+  await page.locator("#poi").check();
+  await node("HI_S03", "exit").waitFor({state: "hidden"});
+  await showLayerPanel(false);
   passed.push("跨区域业力门、工业区房间校验和庇护所入口");
 
   await page.locator("#locate").click();

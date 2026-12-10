@@ -1,6 +1,7 @@
-from collections import deque
 from functools import lru_cache
 from hashlib import sha256
+from heapq import heappop, heappush
+from itertools import count
 from math import isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -97,17 +98,66 @@ def center(room):
 def flat_layout(rooms, origins, connections):
     if not rooms or not rooms.keys() <= origins.keys():
         return None
+    outward = ((1, 0), (0, 1), (-1, 0), (0, -1))
+    neighbors = {name: {} for name in rooms}
+    for source, edges in connections.items():
+        for edge in edges:
+            target = edge["target"]
+            if source == target:
+                continue
+            neighbors[source][target] = (edge.get("exit"), edge.get("arrival"), edge.get("direction"), edge.get("arrival_direction"))
+            neighbors[target].setdefault(source, (edge.get("arrival"), edge.get("exit"),
+                                                  edge.get("arrival_direction"), edge.get("direction")))
     placed = {}
-    # Keep normally connected rooms at their authored positions ahead of alternate rooms.
-    for name in sorted(rooms, key=lambda key: (not connections[key], key)):
+
+    def overlaps(x, y, width, height):
+        return [box for box in placed.values() if box[0] < x + width and x < box[2]
+                and box[1] < y + height and y < box[3]]
+
+    def clear_on_axis(origin, width, height, axis, sign):
+        point = list(origin)
+        size = (width, height)[axis]
+        while blocked := overlaps(*point, width, height):
+            point[axis] = (max(box[axis + 2] for box in blocked) + 5 if sign > 0
+                           else min(box[axis] for box in blocked) - size - 5)
+        return tuple(point)
+
+    def placement_cost(name, point):
         room = rooms[name]
-        x, y = origins[name]
-        right, top = x + room["width"], y + room["height"]
-        for left, bottom, edge, ceiling in sorted(placed.values()):
-            if left < right and x < edge and bottom < top and y < ceiling:
-                x = edge + 5
-                right = x + room["width"]
-        placed[name] = x, y, right, top
+        x, y = point
+        original_x, original_y = origins[name]
+        displacement = abs(x - original_x) + abs(y - original_y)
+        penalty = 0
+        for peer, (out, incoming, direction, arrival_dir) in neighbors[name].items():
+            other = rooms[peer]
+            base_x, base_y = origins[peer]
+            next_x, next_y = placed[peer][:2] if peer in placed else (base_x, base_y)
+            # Give authored left/right order priority when room centers are clearly separated.
+            width_delta = (other["width"] - room["width"]) / 2
+            authored = base_x - original_x + width_delta
+            now = next_x - x + width_delta
+            if abs(authored) >= 8 and authored * now < 0:
+                penalty += 20 + abs(now) * 2
+            if out is None or incoming is None:
+                continue
+            dx = next_x + incoming[1] - other["x"] - (x + out[1] - room["x"])
+            dy = next_y + incoming[0] - other["y"] - (y + out[0] - room["y"])
+            penalty += .2 * (abs(dx) + abs(dy))
+            for facing, sign in ((direction, 1), (arrival_dir, -1)):
+                if facing is not None:
+                    fx, fy = outward[facing]
+                    penalty += .85 * max(0, -sign * (dx * fx + dy * fy))
+        return displacement + penalty / max(1, len(neighbors[name]))
+
+    for name in sorted(rooms, key=lambda key: (-len(neighbors[key]), origins[key], key)):
+        room = rooms[name]
+        width, height = room["width"], room["height"]
+        origin = origins[name]
+        x, y = origin
+        if overlaps(x, y, width, height):
+            choices = [clear_on_axis(origin, width, height, axis, sign) for axis in (0, 1) for sign in (-1, 1)]
+            x, y = min(choices, key=lambda point: (placement_cost(name, point), point))
+        placed[name] = x, y, x + width, y + height
     left = min(box[0] for box in placed.values())
     bottom = min(box[1] for box in placed.values())
     for name, (x, y, _, _) in placed.items():
@@ -290,7 +340,7 @@ class InstalledMapProvider:
             "id": code, "map_id": map_id, "english": english, "name": REGION_LABELS.get(code, english),
             "bounds": [[0, 0], [height, width]], "rooms": rooms, "connections": connections,
             "layers": [{"id": i, "image": f"{url}/{i}.png?rev={revision}"} for i in range(3)],
-            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev={revision}-{layout_file.stat().st_mtime_ns}"}
+            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev=2-{revision}-{layout_file.stat().st_mtime_ns}"}
             if flat_bounds else None,
             "source": "installed_game", "version": self.version,
         }
@@ -421,77 +471,87 @@ class InstalledMapProvider:
 
 
 def find_route(region, start, target):
-    rooms = region["rooms"]
-    if start not in rooms or target != "@shelter" and target not in rooms:
-        raise ValueError("unknown_room")
-    visited = {start: None}
-    queue = deque([start])
-    while queue:
-        room = queue.popleft()
-        if room == target or target == "@shelter" and rooms[room]["poi"] == "shelter":
-            path = [room]
-            links = []
-            while visited[room]:
-                room, link = visited[room]
-                links.append(link)
-                path.append(room)
-            return {"rooms": path[::-1], "links": links[::-1], "availability": "unverified_in_game"}
-        for edge in region["connections"].get(room, []):
-            next_room = edge["target"]
-            if next_room not in visited and edge["availability"] != "blocked":
-                visited[next_room] = (room, edge)
-                queue.append(next_room)
-    raise ValueError("no_route")
+    code = region.get("id", "")
+    return search_route(lambda _: region, code, start, code, target)
 
 
-def find_region_route(provider, map_id, start_region, start, target_region, target):
-    if start_region == target_region:
-        data = provider.region(map_id, start_region)
-        result = find_route(data, start, target)
-        result["steps"] = [{"region": start_region, "room": room} for room in result["rooms"]]
-        result["total_steps"] = len(result["links"])
-        return result
-    start_data = provider.region(map_id, start_region)
-    target_data = provider.region(map_id, target_region)
-    if not start_data or not target_data or start not in start_data["rooms"] or target not in target_data["rooms"]:
+def find_region_route(provider, map_id, start_region, start, target_region, target, *, details=None, start_tile=None):
+    return search_route(lambda code: provider.region(map_id, code), start_region, start, target_region, target,
+                        map_id=map_id, details=details, start_tile=start_tile)
+
+
+TRAVERSAL_COST = {"unverified": 1, "movement": 2, "ascent": 3, "worm_grass": 4, "rain_deer": 5}
+
+
+def search_route(get_region, start_region, start, target_region, target, *, map_id=None, details=None, start_tile=None):
+    start_data, target_data = get_region(start_region), get_region(target_region)
+    if (not start_data or not target_data or start not in start_data["rooms"]
+            or (target != "@shelter" and target not in target_data["rooms"])):
         raise ValueError("unknown_room")
     regions = {start_region: start_data, target_region: target_data}
-    initial = (start_region, start)
-    final = (target_region, target)
+    anchor = None
+    room = start_data["rooms"][start]
+    if start_tile and 0 <= start_tile[0] < room["width"] and 0 <= start_tile[1] < room["height"]:
+        anchor = tuple(position(room, start_tile[0] * 20 + 10, start_tile[1] * 20 + 10))
+    initial = (start_region, start, anchor)
     before = {initial: None}
-    pending = deque([initial])
+    distances = {initial: (0, 0)}
+    order = count()
+    pending = [(0, 0, next(order), initial)]
+
     while pending:
-        node = pending.popleft()
-        if node == final:
-            steps = [final]
-            links = []
-            while before[node] is not None:
-                node, edge = before[node]
-                steps.append(node)
-                links.append(edge)
-            steps.reverse()
-            links.reverse()
-            first_crossing = next(index for index, edge in enumerate(links) if edge["availability"] == "region_gate")
-            return {"rooms": [room for code, room in steps[:first_crossing + 1]], "links": links[:first_crossing],
-                    "steps": [{"region": code, "room": room} for code, room in steps],
-                    "total_steps": len(links), "availability": "unverified_in_game",
-                    "transition": {"gate": steps[first_crossing][1], "region": steps[first_crossing + 1][0]}}
-        code, room = node
+        cost, hops, _, node = heappop(pending)
+        if distances[node] != (cost, hops):
+            continue
+        code, room, entry = node
         data = regions[code]
-        choices = [((code, edge["target"]), edge) for edge in data["connections"][room]
-                   if edge["availability"] != "blocked"]
+        if code == target_region and (room == target or target == "@shelter" and data["rooms"][room]["poi"] == "shelter"):
+            return route_result(node, before)
+        choices = [(code, edge) for edge in data["connections"].get(room, []) if edge["availability"] != "blocked"]
         gate = re.fullmatch(r"GATE_([A-Z0-9]+)_([A-Z0-9]+)", room)
-        if gate and code in gate.groups() and data["rooms"][room]["poi"] == "gate":
+        if start_region != target_region and gate and code in gate.groups() and data["rooms"][room]["poi"] == "gate":
             other = gate[2] if gate[1] == code else gate[1]
             if other not in regions:
-                regions[other] = provider.region(map_id, other)
+                regions[other] = get_region(other)
             other_data = regions[other]
             if (other_data and other_data.get("source") != "community_preview"
                     and other_data["rooms"].get(room, {}).get("poi") == "gate"):
-                choices.append(((other, room), {"target": room, "exit": None,
-                                                "one_way": None, "availability": "region_gate"}))
-        for step, edge in choices:
-            if step not in before:
-                before[step] = (node, edge)
-                pending.append(step)
+                choices.append((other, {"target": room, "availability": "region_gate", "one_way": None,
+                                        "exit": details.gate_exit(map_id, code, room, other) if details else None,
+                                        "arrival": details.gate_exit(map_id, other, room, code) if details else None}))
+        for next_code, edge in choices:
+            conditions = details.traversal(map_id, code, room, entry, edge.get("exit")) if details else ()
+            if conditions is None:
+                continue
+            next_room = edge["target"]
+            arrival = edge.get("arrival")
+            known = details and details.room_zone(map_id, next_code, next_room, arrival, at_exit=True)
+            step = (next_code, next_room, tuple(arrival) if known else None)
+            distance = (cost + 1 + sum(TRAVERSAL_COST[condition] for condition in conditions), hops + 1)
+            if step not in distances or distance < distances[step]:
+                distances[step] = distance
+                before[step] = (node, edge, conditions)
+                heappush(pending, (*distance, next(order), step))
     raise ValueError("no_route")
+
+
+def route_result(node, before):
+    steps, links, cautions = [node], [], []
+    while before[node] is not None:
+        node, edge, conditions = before[node]
+        steps.append(node)
+        links.append(edge)
+        if conditions:
+            cautions.append({"region": node[0], "room": node[1], "conditions": list(conditions)})
+    steps.reverse()
+    links.reverse()
+    crossing = next((i for i, edge in enumerate(links) if edge["availability"] == "region_gate"), len(links))
+    result = {"rooms": [room for _, room, _ in steps[:crossing + 1]], "links": links[:crossing],
+              "steps": [{"region": code, "room": room} for code, room, _ in steps],
+              "total_steps": len(links), "availability": "unverified_in_game", "cautions": cautions[::-1]}
+    if crossing < len(links):
+        transition = {"gate": steps[crossing][1], "region": steps[crossing + 1][0]}
+        if links[crossing].get("exit") is not None:
+            transition["exit"] = links[crossing]["exit"]
+        result["transition"] = transition
+    return result

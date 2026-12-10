@@ -46,14 +46,30 @@ export class Chart {
       zoomControl: false, attributionControl: false, preferCanvas: true
     }).setView([0, 0], 0);
     this.map.on("dragstart boxzoomstart", onDrag);
-    this.map.on("zoomstart", () => { this.zooming = true; });
+    this.routeHint = document.getElementById("route-edge");
+    this.routeHint.addEventListener("click", () => {
+      if (!this.nextExit) return;
+      onDrag();
+      this.map.setView(this.nextExit.point, this.map.getZoom(), {animate: false});
+    });
+    this.map.on("move zoom resize", this.updateRouteHint, this);
+    this.map.on("zoomstart", () => {
+      this.zooming = true;
+      if (!this.fittingRoom) this.followFitRoom = null;
+    });
     this.map.on("zoomend", () => {
       this.zooming = false;
-      this.centerPlayer();
+      this.followPlayer();
+    });
+    this.map.on("moveend", () => {
+      if (!this.followPanning) return;
+      this.followPanning = false;
+      requestAnimationFrame(() => this.followPlayer());
     });
     new ResizeObserver(() => {
       this.map.invalidateSize({pan: false});
-      this.centerPlayer();
+      if (this.followFitRoom) this.fitRoom(this.followFitRoom, null, true);
+      else this.followPlayer();
     }).observe(this.map.getContainer());
     [0, 1, 2, "flat"].forEach((depth, index) => {
       const pane = this.map.createPane("terrain-" + depth);
@@ -68,15 +84,23 @@ export class Chart {
     this.endpointRenderer = L.svg();
     this.players = new Map();
     this.images = [];
+    this.shelterMarkers = new Map();
+    this.detailedShelterEntrances = new Set();
     this.onRoom = onRoom;
     this.onFocus = onFocus;
   }
 
   clear() {
     this.stop();
-    this.followId = null;
+    this.setFollowTarget(null);
+    this.followFitRoom = null;
+    this.renderedRoute = null;
+    this.nextExit = null;
+    this.updateRouteHint();
     this.players.forEach(({marker}) => marker.remove());
     this.players.clear();
+    this.shelterMarkers.clear();
+    this.detailedShelterEntrances.clear();
     this.clearImages();
     this.trail?.remove();
     for (const group of [this.paths, this.rooms, this.poi, this.navigation, this.endpoint]) group.clearLayers();
@@ -95,6 +119,9 @@ export class Chart {
     this.projected = layout === "flat" && Boolean(region.flat);
     this.map.getContainer().dataset.mapLayout = layout;
     this.data = region;
+    this.sheltersWithEntrances = new Set(Object.entries(region.connections).flatMap(([source, edges]) =>
+      region.rooms[source].poi === "shelter" ? [] : edges.filter(edge => edge.exit &&
+        region.rooms[edge.target]?.poi === "shelter").map(edge => edge.target)));
     if (this.projected) {
       const rooms = Object.fromEntries(Object.values(region.rooms).map(room =>
         [room.id, {...room, y: room.flat[0], x: room.flat[1]}]));
@@ -129,6 +156,7 @@ export class Chart {
 
   fit() {
     if (!this.data) return;
+    this.followFitRoom = null;
     this.focusedRoom = null;
     this.endpoint.clearLayers();
     // The atlas margins vary. Fit the occupied area and reserve room for touch controls.
@@ -138,13 +166,16 @@ export class Chart {
     this.map.fitBounds(box, {paddingTopLeft: [24, 90], paddingBottomRight: [size.x < 580 ? 56 : 85, 65], animate: false});
   }
 
-  fitRoom(id, target = null) {
+  fitRoom(id, target = null, following = false) {
     const room = this.data?.rooms[id];
     if (!room) return;
+    this.followFitRoom = following ? id : null;
     this.focusedRoom = id;
     this.endpoint.clearLayers();
+    this.fittingRoom = true;
     this.map.fitBounds(roomBounds(room), {paddingTopLeft: [26, 101], paddingBottomRight: [74, 85],
       maxZoom: 5, animate: false});
+    this.fittingRoom = false;
     if (target) {
       target = this.point(id, target);
       this.keepInView(target);
@@ -175,6 +206,7 @@ export class Chart {
     this.paths.clearLayers();
     this.rooms.clearLayers();
     this.poi.clearLayers();
+    this.shelterMarkers.clear();
     this.painted = new Set(interactive.map((room) => room.id));
     this.images.forEach((entry) => this.toggleImage(entry, layer, visibleRooms));
     const connectionStyle = {color: ink("--muted"), opacity: 0.42, weight: 1, dashArray: "3 5", interactive: false};
@@ -212,12 +244,22 @@ export class Chart {
         clearTimeout(this.clickTimer);
         this.onFocus(room.id);
       }).addTo(this.rooms);
-      if (showPoi && room.poi) {
+      if (showPoi && room.poi !== "shelter") {
+        for (const edge of connections[room.id]) {
+          if (rooms[edge.target]?.poi !== "shelter" || !edge.exit || (visibleRooms && !visibleRooms.has(edge.target))) continue;
+          const title = `庇护所入口 · ${edge.target}`;
+          const marker = L.marker(this.point(room.id, edge.exit), {icon: mapIcon(roomSymbols?.shelter, "庇护", "symbol-poi"),
+            title, alt: title, zIndexOffset: 20}).on("click", () => this.onRoom(edge.target));
+          this.shelterMarkers.set(`${room.id}/${edge.target}`, marker);
+        }
+      }
+      if (showPoi && room.poi && !this.sheltersWithEntrances.has(room.id)) {
         const entry = room.poi_point ?? connections[room.id].find(edge => edge.exit)?.exit;
         if (entry) L.marker(this.point(room.id, entry), {icon: mapIcon(roomSymbols?.[room.poi], room.poi === "shelter" ? "庇护" : "业力", "symbol-poi"),
           title: room.id, alt: room.id, zIndexOffset: 20}).on("click", () => this.onRoom(room.id)).addTo(this.poi);
       }
     }
+    this.showShelterOverview(this.detailedShelterEntrances);
     if (preview.rifts) {
       for (const rift of rifts ?? []) {
         if (!this.painted.has(rift.room)) continue;
@@ -238,6 +280,14 @@ export class Chart {
     this.activeRoom = null;
   }
 
+  showShelterOverview(detailedEntrances) {
+    this.detailedShelterEntrances = detailedEntrances;
+    for (const [key, marker] of this.shelterMarkers) {
+      if (detailedEntrances.has(key)) this.poi.removeLayer(marker);
+      else this.poi.addLayer(marker);
+    }
+  }
+
   toggleImage({layer, image}, selection, visibleRooms) {
     if (selection === "flat" && !this.projected) selection = "all";
     if (!visibleRooms && (selection === "all" || selection === "flat" || +selection === layer)) {
@@ -246,9 +296,21 @@ export class Chart {
   }
 
   renderRoute(route) {
+    this.renderedRoute = route;
     this.navigation.clearLayers();
-    if (!route || !this.data) return;
+    this.nextExit = null;
+    if (!route || !this.data) {
+      this.updateRouteHint();
+      return;
+    }
     const color = ink("--amber");
+    const room = route.rooms[0];
+    const next = route.links[0] ?? route.transition;
+    if (next?.exit && this.painted.has(room)) {
+      this.nextExit = {point: this.point(room, next.exit), label: next.target ?? next.region};
+      L.circleMarker(this.nextExit.point, {renderer: this.endpointRenderer, radius: 7, color, weight: 2,
+        fillOpacity: .14, interactive: false, className: "route-next-exit"}).addTo(this.navigation);
+    }
     route.links.forEach((edge, index) => {
       const id = route.rooms[index];
       const next = route.rooms[index + 1];
@@ -258,6 +320,35 @@ export class Chart {
       if (points.length >= 2) L.polyline(points, {...style, noClip: true, smoothFactor: 0, className: "route-link"}).addTo(this.navigation);
       else if (points.length === 1) L.circleMarker(points[0], {...style, radius: 5, fill: false}).addTo(this.navigation);
     });
+    this.updateRouteHint();
+  }
+
+  updateRouteHint() {
+    const hint = this.routeHint;
+    const point = this.nextExit && this.map.latLngToContainerPoint(this.nextExit.point);
+    const size = this.map.getSize();
+    hint.hidden = !point || (point.x >= 12 && point.x <= size.x - 12 && point.y >= 12 && point.y <= size.y - 12);
+    if (hint.hidden) return;
+    const label = this.nextExit.label;
+    const text = `管口 ${label}`;
+    if (hint.lastElementChild.textContent !== text) {
+      hint.lastElementChild.textContent = text;
+      hint.setAttribute("aria-label", `查看通往 ${label} 的管口`);
+    }
+    const halfWidth = hint.offsetWidth / 2;
+    const halfHeight = hint.offsetHeight / 2;
+    const minX = halfWidth + 8;
+    const maxX = Math.max(minX, size.x - halfWidth - 82);
+    const minY = Math.min(size.y / 2, halfHeight + 62);
+    const maxY = Math.max(size.y / 2, size.y - halfHeight - 64);
+    const center = L.point((minX + maxX) / 2, (minY + maxY) / 2);
+    const delta = point.subtract(center);
+    const horizontal = delta.x === 0 ? Infinity : ((delta.x > 0 ? maxX : minX) - center.x) / delta.x;
+    const vertical = delta.y === 0 ? Infinity : ((delta.y > 0 ? maxY : minY) - center.y) / delta.y;
+    const edge = center.add(delta.multiplyBy(Math.min(1, horizontal, vertical)));
+    hint.style.left = `${Math.round(edge.x)}px`;
+    hint.style.top = `${Math.round(edge.y)}px`;
+    hint.style.setProperty("--exit-angle", `${Math.atan2(delta.y, delta.x)}rad`);
   }
 
   renderTrail(segments) {
@@ -271,7 +362,7 @@ export class Chart {
     this.trail.setLatLngs(segments).addTo(this.map);
   }
 
-  setPlayers(players, primary, moving, stale, follow) {
+  setPlayers(players, primary, moving, stale, follow, sequence) {
     const visible = new Set();
     const now = performance.now();
     for (const player of players) {
@@ -293,9 +384,10 @@ export class Chart {
       if (entry.style !== style) entry.marker.setIcon(L.divIcon({className: style, iconSize: [13, 13]}));
       const interpolate = moving && (located || mapping.precision === "held") && previousPoint && !mediaMotion.matches;
       const unchanged = entry.target && entry.target[0] === point[0] && entry.target[1] === point[1];
-      if (entry.mapping !== mapping) {
+      if (entry.sequence !== sequence) {
         entry.duration = entry.sampledAt === undefined ? 86 : Math.min(500, Math.max(25, now - entry.sampledAt));
         entry.sampledAt = now;
+        entry.sequence = sequence;
       }
       if (interpolate && !unchanged) {
         const from = entry.marker.getLatLng();
@@ -307,7 +399,7 @@ export class Chart {
       }
       entry.target = point;
       entry.style = style;
-      entry.mapping = mapping;
+      entry.precision = mapping.precision;
       entry.room = mapping.room;
       entry.lastLocated = located ? point : previousPoint;
     }
@@ -317,19 +409,38 @@ export class Chart {
         this.players.delete(id);
       }
     });
-    this.followId = follow ? primary?.id : null;
-    this.centerPlayer();
+    this.setFollowTarget(follow ? primary?.id : null);
+    this.followPlayer();
     if (!moving) this.stop();
     else if (!this.frame && [...this.players.values()].some((entry) => entry.from)) this.animate();
     this.activeRoom = primary?.mapping?.room;
   }
 
-  centerPlayer() {
-    const marker = this.players?.get(this.followId)?.marker;
-    if (!marker || this.zooming) return;
-    const middle = this.map.getSize().divideBy(2).round();
-    const offset = this.map.latLngToContainerPoint(marker.getLatLng()).subtract(middle);
-    if (offset.x || offset.y) this.map.panBy(offset, {animate: false});
+  followPlayer() {
+    const player = this.players?.get(this.followId);
+    if (!player || player.precision === "held" || this.zooming || this.followPanning) return;
+    const room = this.data?.rooms[player.room];
+    if (this.followWholeRoom && room && this.map.getBounds().contains(roomBounds(room))) return;
+    const size = this.map.getSize();
+    const offset = this.map.latLngToContainerPoint(player.marker.getLatLng()).subtract(size.divideBy(2));
+    // Wait until the marker leaves the middle 44%, then bring it back inside the middle 24%.
+    const nudge = (distance, dimension) => Math.abs(distance) > dimension * .22
+      ? Math.round(distance - Math.sign(distance) * dimension * .12) : 0;
+    const pan = L.point(nudge(offset.x, size.x), nudge(offset.y, size.y));
+    if (!pan.x && !pan.y) return;
+    this.followPanning = !mediaMotion.matches;
+    this.map.panBy(pan, {animate: this.followPanning, duration: .28, easeLinearity: .45});
+  }
+
+  stopFollowPan() {
+    if (!this.followPanning) return;
+    this.followPanning = false;
+    this.map.stop();
+  }
+
+  setFollowTarget(id) {
+    this.followId = id;
+    if (id == null) this.stopFollowPan();
   }
 
   setFollowMode(enabled) {
@@ -337,7 +448,10 @@ export class Chart {
     this.map.options.scrollWheelZoom = zoomAnchor;
     this.map.options.touchZoom = zoomAnchor;
     this.map.options.doubleClickZoom = zoomAnchor;
-    if (!enabled) this.followId = null;
+    if (!enabled) {
+      this.followFitRoom = null;
+      this.setFollowTarget(null);
+    }
   }
 
   animate() {
@@ -351,7 +465,7 @@ export class Chart {
         if (fraction === 1) entry.from = null;
         else more = true;
       }
-      this.centerPlayer();
+      this.followPlayer();
       if (more) this.animate();
     });
   }
@@ -364,6 +478,7 @@ export class Chart {
 
   focus(id, point) {
     if (!this.data?.rooms[id]) return;
+    this.followFitRoom = null;
     this.map.setView(this.point(id, point) || midpoint(this.data.rooms[id]), this.map.getZoom(), {animate: false});
   }
 }

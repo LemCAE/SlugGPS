@@ -104,6 +104,8 @@ def create_app(provider, settings=Settings()):
             code = (original.region or sample["region"] or "").upper()
             try:
                 player["mapping"] = provider.resolve(map_id, code, original, sample["game_version"])
+                if sample["status"] == "hibernating" and player["mapping"]["precision"] in ("position", "shortcut"):
+                    player["mapping"]["precision"] = "held"
             except (OSError, ValueError) as exc:
                 LOG.debug("Map lookup failed for %s/%s: %s", map_id, code, exc)
                 player["mapping"] = {"precision": "unavailable"}
@@ -247,7 +249,8 @@ def create_app(provider, settings=Settings()):
                         headers={"Cache-Control": "private, max-age=3600", "X-SlugGPS-Wall-Palette": palette})
 
     @app.get("/api/route")
-    def route(map_id: str, region: str, start: str, target: str, target_region: str | None = None):
+    def route(map_id: str, region: str, start: str, target: str, target_region: str | None = None,
+              start_tile_x: int | None = Query(default=None, ge=0), start_tile_y: int | None = Query(default=None, ge=0)):
         start_region = region.upper()
         target_region = start_region if target == "@shelter" else (target_region or start_region).upper()
         start_data = get_region(map_id, start_region)
@@ -255,8 +258,9 @@ def create_app(provider, settings=Settings()):
         if any(data["source"] == "community_preview" for data in (start_data, target_data)):
             raise HTTPException(409, "community_preview_no_route")
         try:
+            start_tile = (start_tile_x, start_tile_y) if start_tile_x is not None and start_tile_y is not None else None
             return find_region_route(provider, map_id, start_region, start.upper(), target_region,
-                                     target if target == "@shelter" else target.upper())
+                                     target if target == "@shelter" else target.upper(), details=details, start_tile=start_tile)
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc
 

@@ -57,12 +57,14 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(image.content[:8], b"\x89PNG\r\n\x1a\n")
         self.assertIn("private", image.headers["cache-control"])
         flat = self.client.get("/api/maps/white/regions/SU").json()
-        self.assertEqual(flat["rooms"]["A"]["flat"], [0, 0])
-        self.assertEqual(flat["rooms"]["B"]["flat"], [0, 17])
-        self.assertEqual(flat["flat"]["bounds"], [[0, 0], [9, 48]])
+        height, width = flat["flat"]["bounds"][1]
+        for room in flat["rooms"].values():
+            y, x = room["flat"]
+            self.assertLessEqual(x + room["width"], width)
+            self.assertLessEqual(y + room["height"], height)
         image = self.client.get(flat["flat"]["image"])
         self.assertEqual(image.headers["content-type"], "image/svg+xml")
-        self.assertIn('viewBox="0 0 48 9"', image.text)
+        self.assertIn(f'viewBox="0 0 {width} {height}"', image.text)
         inverse = self.client.get(flat["flat"]["image"] + "&palette=dark-walls")
         self.assertEqual(inverse.status_code, 200)
         self.assertEqual(inverse.headers["x-sluggps-wall-palette"], "dark-walls")
@@ -71,6 +73,24 @@ class IntegrationTests(unittest.TestCase):
         route = self.client.get("/api/route", params={"map_id": "white", "region": "SU", "start": "A", "target": "C"})
         self.assertEqual(route.json()["rooms"], ["A", "B", "C"])
         self.assertEqual(self.client.get("/api/maps/white/regions/XX").status_code, 404)
+
+    def test_hibernation_keeps_last_known_point_across_browser_connections(self):
+        with self.client.websocket_connect("/ws/live") as stream:
+            self.assertIsNone(stream.receive_json()["telemetry"])
+            playing = snapshot(self.provider, "sleep", 1, "SU", "C", "playing", 0, False)
+            self.send(playing)
+            player = stream.receive_json()["telemetry"]["players"][0]
+            self.assertEqual(player["mapping"]["precision"], "position")
+            self.send(dict(playing, sequence=2, status="hibernating", rain_remaining_seconds=None, rain_state=None))
+            recent = stream.receive_json()["telemetry"]
+            self.assertEqual(recent["status"], "hibernating")
+            self.assertEqual(recent["session_id"], "sleep")
+            self.assertIsNone(recent["rain_remaining_seconds"])
+            self.assertEqual(recent["players"][0]["mapping"], dict(player["mapping"], precision="held"))
+            with self.client.websocket_connect("/ws/live") as opened_during_sleep:
+                self.assertEqual(opened_during_sleep.receive_json()["telemetry"], recent)
+            self.send(snapshot(self.provider, "awake", 1, "SU", "C", "playing", 1, False))
+            self.assertEqual(stream.receive_json()["telemetry"]["players"][0]["mapping"]["precision"], "position")
 
     def test_websocket_refresh_cap_keeps_transition_immediate(self):
         with TestClient(create_app(self.provider, Settings(udp_port=0))) as limited:

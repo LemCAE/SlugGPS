@@ -34,7 +34,10 @@ async (page) => {
   await page.setViewportSize({width: 1280, height: 800});
   await stage("creatures-legacy");
   await page.goto(origin + "/__test/preferences");
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem("sluggps.room-follow", JSON.stringify("pan"));
+  });
   await page.goto(origin);
   await text("room", "SU_A20");
   await page.locator(".slug-marker").waitFor();
@@ -65,6 +68,9 @@ async (page) => {
   await creature("sim-creature-pink-1").waitFor();
   await creature("sim-creature-blue-abs").waitFor();
   await creature("sim-creature-unknown-1").waitFor();
+  const flock = creature("swarm:SU_A20|Fly|1|1");
+  await flock.locator(".live-swarm-count").filter({hasText:"×4"}).waitFor();
+  assert(await page.locator('[data-creature-id^="sim-creature-fly-"]').count() === 0, "Detail view drew individual batflies");
   assert(await creature("sim-creature-unknown-1").locator(".live-creature-fallback").count() === 1,
     "Unknown species should render fallback badge");
 
@@ -131,10 +137,10 @@ async (page) => {
   await creature("sim-creature-pink-1").waitFor();
   await settings(true);
   await page.locator("#creature-group").selectOption("lizard");
-  await creature("sim-creature-fly-1").waitFor({state: "hidden"});
+  await flock.waitFor({state: "hidden"});
   await creature("sim-creature-pink-1").waitFor();
   await page.locator("#creature-group").selectOption("all");
-  await creature("sim-creature-fly-1").waitFor();
+  await flock.waitFor();
 
   await page.locator("#live-only-current-room").check();
   await creature("sim-creature-pink-1").waitFor();

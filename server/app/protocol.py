@@ -73,7 +73,7 @@ class Telemetry(Message):
     game_mode: Identifier | None = None
     campaign: Identifier | None = None
     map_variant: Literal["base", "downpour"] | None = None
-    status: Literal["loading", "playing", "paused", "menu", "ended"]
+    status: Literal["loading", "playing", "paused", "hibernating", "menu", "ended"]
     region: Identifier | None = None
     cycle: int | None = None
     rain_remaining_seconds: Number | None = None

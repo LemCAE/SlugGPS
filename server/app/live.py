@@ -93,7 +93,7 @@ class Sessions:
         if not received:
             return self.creatures.snapshot(None, None)
         age = self.clock() - received.at
-        if age >= self.disconnect or received.packet.status in ("menu", "ended"):
+        if age >= self.disconnect or received.packet.status in ("menu", "ended", "hibernating"):
             return self.creatures.snapshot(None, None)
         return self.creatures.snapshot(received.packet.source, received.packet.session_id, received.packet.region)
 

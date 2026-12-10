@@ -9,7 +9,7 @@ UDP 接收地址默认为 `127.0.0.1:8766`。每个数据报都是 UTF-8 JSON，
 | `source` | `game` 或 `simulator` |
 | `session_id` / `sequence` | 每次游戏会话使用唯一 ID。玩家流与生物流各自按严格递增序号传输 |
 | `session_started_ms` | 会话开始的 Unix 毫秒数，发送者进程中严格递增。用于识别此前没收到过的更老会话 |
-| `status` | `loading`、`playing`、`paused`、`menu`、`ended` |
+| `status` | `loading`、`playing`、`paused`、`hibernating`、`menu`、`ended`。`hibernating` 仅用于玩家快照 |
 | `game_version`、`game_mode`、`campaign`、`region` | 游戏版本、模式、剧情和区域。不可知时为空 |
 | `map_variant` | 已确认的地图变体 `base` 或 `downpour` |
 | `cycle`、`rain_remaining_seconds`、`rain_state`、`karma`、`karma_cap`、`shelter` | 可用的游戏状态。业力沿用游戏内部从 0 开始的值，界面显示时加 1 |
@@ -22,6 +22,6 @@ UDP 接收地址默认为 `127.0.0.1:8766`。每个数据报都是 UTF-8 JSON，
 
 每条玩家快照可独立恢复最新位置，因此服务重启或丢失 `hello` 后无需等待新游戏会话。`creatures_snapshot` 独立于玩家快照，按 `(source, session_id, scope, frame_id)` 重组分片，不会覆盖玩家位置或触发新会话；单个分片丢失时不删除上一完整帧的存活生物，空列表代表该作用域当前无生物。未知可选字段忽略。管道格与身体的 `x/y` 分开传输。
 
-HTTP 和 WebSocket 输出为 `{connection, age_seconds, telemetry, map_id, creatures_state}`。单个玩家可含 `mapping.precision` 为 `position`、`shortcut`、`room` 或 `unavailable`，有定位时附 `[y,x]` 点和层号；每个生物含 `mapping.precision`（`precise`、`tile`、`room` 或 `unavailable`），仅当坐标可信时附带 `point`、`layer` 与 `vx/vy`。WebSocket 可通过 `?hz=2` 至 `?hz=30` 限制普通位置更新频率，状态切换即时推送。
+HTTP 和 WebSocket 输出为 `{connection, age_seconds, telemetry, map_id, creatures_state}`。单个玩家可含 `mapping.precision` 为 `position`、`shortcut`、`held`、`room` 或 `unavailable`，有定位时附 `[y,x]` 点和层号。雨眠和梦境界面沿用上次玩家快照，可信的地图坐标标为 `held`，此时没有实时降雨或生物数据。每个生物含 `mapping.precision`（`precise`、`tile`、`room` 或 `unavailable`），仅当坐标可信时附带 `point`、`layer` 与 `vx/vy`。WebSocket 可通过 `?hz=2` 至 `?hz=30` 限制普通位置更新频率，状态切换即时推送。
 
 配置令牌时，HTTP 使用 `Authorization: Bearer <token>`。WebSocket 握手可传 `sluggps.v1` 与 `token.<token>` 两个子协议。服务只回选 `sluggps.v1`。

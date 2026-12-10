@@ -7,7 +7,7 @@ import re
 
 from tools.discovery import ASSETS
 from .maps import LEGACY_CAMPAIGNS, campaign_lines, parse_world, position, read
-from .room_geometry import load_room
+from .room_geometry import CARDINAL, load_room, movement_reach, navigation_topology
 
 SAFE_SYMBOL = re.compile(r"[A-Za-z0-9_-]{1,80}")
 GATE = re.compile(r"GATE_([A-Z0-9]+)_([A-Z0-9]+)")
@@ -122,6 +122,31 @@ def chart_tile(room, tile):
     return position(room, tile[0] * 20 + 10, tile[1] * 20 + 10)
 
 
+def special_groups(specials):
+    patches = {"hive": set(), "wormgrass": set()}
+    for kind, tile in specials:
+        if kind in patches:
+            patches[kind].add(tile)
+        else:
+            yield kind, tile, 1
+    for kind, cells in patches.items():
+        for origin in sorted(cells):
+            if origin not in cells:
+                continue
+            cells.remove(origin)
+            patch = [origin]
+            for x, y in patch:
+                for dx, dy in CARDINAL:
+                    neighbor = (x + dx, y + dy)
+                    if neighbor in cells:
+                        cells.remove(neighbor)
+                        patch.append(neighbor)
+            x = sum(cell[0] for cell in patch) / len(patch)
+            y = sum(cell[1] for cell in patch) / len(patch)
+            point = min(patch, key=lambda cell: ((cell[0] - x) ** 2 + (cell[1] - y) ** 2, cell))
+            yield kind, point, len(patch)
+
+
 def object_group(kind, tags, symbols):
     if kind in FOOD:
         return "food"
@@ -219,6 +244,66 @@ class InstalledDetails:
         return next((path for suffix in suffixes for folder in folders for root in roots
                      if (path := root / folder / f"{key}{suffix}.txt").is_file()), None)
 
+    @lru_cache(maxsize=192)
+    def navigation_room(self, map_id, code, name):
+        region = self.maps.region(map_id, code)
+        room = region["rooms"].get(name) if region and region["source"] == "installed_game" else None
+        path = self.room_path(map_id, name, ("",)) if room else None
+        if not path:
+            return None
+        try:
+            topology = navigation_topology(path)
+        except (OSError, ValueError):
+            return None
+        if (topology.width, topology.height) != (room["width"], room["height"]):
+            return None
+        return room, topology, path
+
+    def room_zone(self, map_id, code, name, point, *, at_exit=False):
+        entry = self.navigation_room(map_id, code, name) if point is not None else None
+        if entry is None:
+            return None
+        room, topology, _ = entry
+        x, y = math.floor(point[1] - room["x"]), math.floor(point[0] - room["y"])
+        return topology.zone(x, y, at_exit=at_exit)
+
+    def traversal(self, map_id, code, name, entry, exit_point):
+        nav = self.navigation_room(map_id, code, name) if entry is not None and exit_point is not None else None
+        if nav is None:
+            return ("unverified",)
+        room, topology, path = nav
+        start = math.floor(entry[1] - room["x"]), math.floor(entry[0] - room["y"])
+        end = math.floor(exit_point[1] - room["x"]), math.floor(exit_point[0] - room["y"])
+        start_zone, end_zone = topology.zone(*start), topology.zone(*end, at_exit=True)
+        if start_zone is None or end_zone is None:
+            return ("unverified",)
+        if start_zone != end_zone:
+            return None
+        end_index = end[1] * topology.width + end[0]
+        supported = movement_reach(path, start, False)[end_index]
+        conditions = []
+        if not supported:
+            conditions.append("ascent" if end[1] > start[1] + 2 else "movement")
+        if topology.grass and not movement_reach(path, start, True)[end_index]:
+            grass_on_leg = any(min(start[0], end[0]) <= x <= max(start[0], end[0])
+                               and min(start[1], end[1]) - 6 <= y <= max(start[1], end[1]) + 6
+                               and topology.zone(x, y) == start_zone
+                               for x, y in topology.grass)
+            if supported or grass_on_leg:
+                conditions.append("rain_deer" if self.has_rain_deer(map_id, code) else "worm_grass")
+        return tuple(conditions)
+
+    @lru_cache(maxsize=24)
+    def has_rain_deer(self, map_id, code):
+        _, _, spawns = self.world(map_id, code)
+        return any(entry["creature"].lower() in ("deer", "raindeer", "rain deer")
+                   for dens in spawns.values() for entries in dens.values() for entry in entries)
+
+    def gate_exit(self, map_id, code, name, target_region):
+        detail = self.room_detail(map_id, code, name)
+        return next((marker["point"] for marker in detail.get("markers", ()) if marker["kind"] == "gate_crossing"
+                     and marker["target"]["region"] == target_region), None)
+
     @lru_cache(maxsize=24)
     def world(self, map_id, code):
         world = self.maps.files(map_id, code)[3]
@@ -309,9 +394,9 @@ class InstalledDetails:
                 "id": f"{first[0]}:{first[1]}", "kind": rendered_kind, "tile": first, "point": chart_tile(room, first),
                 "end": chart_tile(room, end), "target": target, "path": [chart_tile(room, point) for point in trace],
             })
-        for kind, tile in specials:
+        for kind, tile, tile_count in special_groups(specials):
             markers.append({"id": f"{tile[0]}:{tile[1]}/{kind}", "kind": kind,
-                            "tile": tile, "point": chart_tile(room, tile)})
+                            "tile": tile, "point": chart_tile(room, tile), "tile_count": tile_count})
         anchor = chart_tile(room, nodes[0]) if nodes else None
         entrance = next((marker["point"] for marker in markers if marker["kind"] == "exit"), None)
         if room["poi"] and entrance:

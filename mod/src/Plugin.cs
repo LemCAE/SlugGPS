@@ -14,6 +14,7 @@ namespace SlugGPS
         private Sender sender;
         private CreatureTracker creatureTracker;
         private RainWorldGame previousGame;
+        private Snapshot lastStoryLocation;
         private string sessionId;
         private long sequence;
         private long sessionStartedMs;
@@ -55,6 +56,7 @@ namespace SlugGPS
             sender = null;
             creatureTracker = null;
             previousGame = null;
+            lastStoryLocation = null;
         }
 
         private void AfterUpdate(On.RainWorld.orig_Update orig, RainWorld world)
@@ -71,11 +73,16 @@ namespace SlugGPS
                 }
                 var error = sender.TakeError();
                 if (error != null) Warn(error);
-                var game = world.processManager?.currentMainLoop as RainWorldGame;
-                if (sessionId == null || !ReferenceEquals(game, previousGame))
+                var process = world.processManager?.currentMainLoop;
+                var game = process as RainWorldGame;
+                if (process == null && lastStoryLocation != null) return;
+                bool sleeping = game == null && lastStoryLocation != null &&
+                    (process?.ID == ProcessManager.ProcessID.SleepScreen || process?.ID == ProcessManager.ProcessID.Dream);
+                if (sessionId == null || (!sleeping && (previousStatus == "hibernating" || !ReferenceEquals(game, previousGame))))
                 {
                     EndSession();
                     previousGame = game;
+                    lastStoryLocation = null;
                     sessionId = Guid.NewGuid().ToString("N");
                     sessionStartedMs = Math.Max(sessionStartedMs + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                     sequence = 0;
@@ -83,15 +90,16 @@ namespace SlugGPS
                     previousPlayers.Clear();
                     creatureTracker?.Reset();
                 }
-                string region = game?.world?.region?.name;
-                string status = game == null ? "menu" : game.GamePaused ? "paused" :
+                if (sleeping) previousGame = null;
+                string region = sleeping ? lastStoryLocation.region : game?.world?.region?.name;
+                string status = sleeping ? "hibernating" : game == null ? "menu" : game.GamePaused ? "paused" :
                     game.Players?.Count > 0 ? "playing" : "loading";
                 bool changed = status != previousStatus || region != previousRegion || previousMeadow != meadow.InLobby;
                 changed |= PlayerTransitions(game);
                 if (changed || now >= nextSample)
                 {
                     nextSample = now + (game == null ? 1 : sampleInterval);
-                    if (region != previousRegion || status == "menu")
+                    if (region != previousRegion || (changed && (status == "menu" || sleeping)))
                     {
                         creatureTracker?.Reset();
                         sender.ClearPendingCreatures();
@@ -99,7 +107,13 @@ namespace SlugGPS
                     previousStatus = status;
                     previousRegion = region;
                     previousMeadow = meadow.InLobby;
-                    sender.Publish(Capture(game, region, status));
+                    var snapshot = sleeping ? CaptureSleep() : Capture(game, region, status);
+                    if (snapshot.game_mode == "story" && !sleeping && snapshot.players.Any(player =>
+                        player.is_local == true && player.room != null &&
+                        (lastStoryLocation == null || player.x.HasValue && player.y.HasValue ||
+                         player.shortcut_tile_x.HasValue && player.shortcut_tile_y.HasValue)))
+                        lastStoryLocation = snapshot;
+                    sender.Publish(snapshot);
                 }
                 if (game != null && (status == "playing" || status == "paused"))
                 {
@@ -107,6 +121,18 @@ namespace SlugGPS
                 }
             }
             catch (Exception ex) { Warn(ex); }
+        }
+
+        private Snapshot CaptureSleep()
+        {
+            var last = lastStoryLocation;
+            return new Snapshot
+            {
+                session_id = sessionId, sequence = ++sequence, session_started_ms = sessionStartedMs,
+                status = "hibernating", game_mode = last.game_mode, campaign = last.campaign,
+                map_variant = last.map_variant, region = last.region, players = last.players,
+                cycle = last.cycle, karma = last.karma, karma_cap = last.karma_cap, shelter = last.shelter
+            };
         }
 
         private bool PlayerTransitions(RainWorldGame game)

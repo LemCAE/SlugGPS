@@ -12,31 +12,60 @@ async (page) => {
     const panel = page.locator("#layer-panel");
     if (await panel.evaluate(element => element.open) !== open) await panel.locator(":scope > summary").click();
   };
-  const centered = () => page.evaluate(async () => {
-    const distances = [];
-    for (let frame = 0; frame < 12; frame += 1) {
-      await new Promise(requestAnimationFrame);
-      const map = document.querySelector("#map").getBoundingClientRect();
-      const marker = document.querySelector(".slug-marker:not(.remote)")?.getBoundingClientRect();
-      if (!marker) throw Error("The tracked marker disappeared");
-      distances.push(Math.hypot(marker.left + marker.width / 2 - map.left - map.width / 2,
-        marker.top + marker.height / 2 - map.top - map.height / 2));
-    }
-    return Math.max(...distances);
-  });
+  const record = duration => page.evaluate(duration => {
+    window.cameraTrace = new Promise((resolve, reject) => {
+      const trace = [];
+      const start = performance.now();
+      const frame = now => {
+        const map = document.querySelector("#map").getBoundingClientRect();
+        const marker = document.querySelector(".slug-marker:not(.remote)")?.getBoundingClientRect();
+        const image = document.querySelector(".leaflet-terrain-0-pane img")?.getBoundingClientRect();
+        if (!marker || !image) return reject(Error("Tracking lost the marker or the basemap"));
+        trace.push({camera: [image.left, image.top], player: [marker.left, marker.top],
+          offset: [marker.left + marker.width / 2 - map.left - map.width / 2,
+            marker.top + marker.height / 2 - map.top - map.height / 2], width: map.width});
+        if (now - start < duration) requestAnimationFrame(frame);
+        else resolve(trace);
+      };
+      requestAnimationFrame(frame);
+    });
+  }, duration);
+  const samples = () => page.evaluate(() => window.cameraTrace);
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const cameraShift = trace => Math.max(...trace.map(frame => distance(trace[0].camera, frame.camera)));
+  const settled = () => page.waitForFunction(() => !document.querySelector("#map").classList.contains("leaflet-pan-anim"));
 
-  await stage("detail");
+  await stage("follow-idle");
   await page.setViewportSize({width: 1280, height: 800});
   await page.goto(origin + "/__test/preferences");
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem("sluggps.room-follow", JSON.stringify("pan"));
+  });
   await page.goto(origin);
   await text("room", "SU_A20");
   await page.locator(".slug-marker").waitFor();
+  await page.locator(".leaflet-terrain-0-pane img").waitFor();
   await page.locator("#focus-room").click();
-  const walking = await centered();
-  assert(walking <= 2, `Moving follow left center by ${walking} px`);
+  await page.locator("#locate").click();
+  await record(100);
+  assert((await samples()).every(frame => distance(frame.offset, [0, 0]) <= 2), "Locate did not recenter the map");
+  await record(650);
+  await stage("follow-small");
+  const walking = await samples();
+  const walkingShift = cameraShift(walking);
+  assert(walking.some(frame => distance(walking[0].player, frame.player) >= 10), "The small fixture did not move the marker");
+  assert(walkingShift <= 1, `Small movement shook the map by ${walkingShift} px`);
+  await record(900);
+  await stage("follow-edge");
+  const boundary = await samples();
+  const panDistance = cameraShift(boundary);
+  const panSteps = boundary.slice(1).map((frame, index) => distance(boundary[index].camera, frame.camera));
+  assert(panDistance >= 40 && panSteps.filter(step => step > 1).length >= 5 && Math.max(...panSteps) < panDistance * .65,
+    `Edge following did not ease the ${panDistance}px pan over multiple frames`);
+  assert(Math.abs(boundary.at(-1).offset[0]) <= boundary.at(-1).width * .22 + 2, "Following left the player near the edge");
   const trail = page.locator(".player-trail");
-  await trail.waitFor();
+  await trail.waitFor({state: "attached"});
   const trailPath = await trail.elementHandle();
 
   await stage("shortcut-moving");
@@ -44,19 +73,49 @@ async (page) => {
   await page.locator(".slug-marker.in-pipe").waitFor();
   const tile = await page.locator("#coords").textContent();
   await page.waitForFunction(previous => document.querySelector("#coords").textContent !== previous, tile);
-  const pipe = await centered();
-  assert(pipe <= 2, `Pipe follow left center by ${pipe} px`);
   await stage("shortcut-waiting");
   await text("precision", "最后确认位置");
   await text("room", "SU_A20");
-  assert(await centered() <= 2, "The held shortcut marker moved or disappeared");
+  await settled();
+  await record(480);
+  await stage("shortcut-no-flag");
+  const waiting = await samples();
+  assert(cameraShift(waiting) <= 1 && waiting.every(frame => distance(waiting[0].player, frame.player) <= 1),
+    "The marker or map moved when the pending room stopped reporting a pipe flag");
+  await text("room", "SU_A20");
+  await text("precision", "最后确认位置");
   assert(await trailPath.evaluate(path => path.isConnected), "Travel trail disappeared while waiting inside the pipe");
+  await settings(true);
+  await page.locator("#room-follow").selectOption("fit");
+  await settings(false);
+  await stage("shortcut-arrival");
+  await text("room", "SU_A35");
+  await text("precision", "管道格定位");
+  assert(await page.locator("#map").getAttribute("data-focused-room") === "SU_A20", "Entering the destination pipe refit the camera too soon");
   await stage("shortcut-emerged");
   await text("precision", "精确定位");
   await text("room", "SU_A35");
-  const emerged = await centered();
-  assert(emerged <= 2, `Follow lost center after emergence by ${emerged} px`);
+  await page.locator('#map[data-focused-room="SU_A35"]').waitFor();
+  await page.locator(".slug-marker:not(.room-only)").waitFor();
   assert(await trailPath.evaluate(path => path.isConnected), "Travel trail disappeared while entering the destination room");
+
+  await stage("hibernate");
+  await text("game-status", "雨眠存档");
+  await text("precision", "最后确认位置");
+  await text("room", "SU_A35");
+  await page.locator(".slug-marker.room-only").waitFor();
+  assert(await trailPath.evaluate(path => path.isConnected), "Hibernation cleared the trail");
+  await page.reload();
+  await text("room", "SU_A35");
+  await text("precision", "最后确认位置");
+  await page.locator(".slug-marker.room-only").waitFor();
+  await stage("save-menu");
+  await text("game-status", "主菜单");
+  await text("precision", "最后确认位置");
+  await text("room", "SU_A35");
+  await page.locator(".slug-marker.room-only").waitFor();
+  await stage("shortcut-emerged");
+  await text("precision", "精确定位");
 
   await settings(true);
   await page.locator("#refresh-rate").selectOption("2");
@@ -115,15 +174,25 @@ async (page) => {
   await settings(true);
   for (const panel of ["live", "browse", "navigate"]) await page.locator(`#dock-${panel}`).check();
   await settings(false);
+  for (const [width, height] of [[1280, 800], [844, 390], [390, 844], [320, 720]]) {
+    await page.setViewportSize({width, height});
+    const row = await page.locator("#map-hud summary, .place, .map-controls").evaluateAll(items => items.map(item => {
+      const {left, right, top, height} = item.getBoundingClientRect();
+      return {left, right, center: top + height / 2};
+    }));
+    const controls = row.pop();
+    const title = row.pop();
+    assert(row.every(panel => Math.abs(panel.center - title.center) <= 1 && panel.right <= title.left),
+      `HUD panels and title do not share a row at ${width}×${height}`);
+    assert(title.right <= controls.left && title.right > title.left, `HUD overlaps controls or hides the title at ${width}×${height}`);
+  }
   await page.setViewportSize({width: 390, height: 844});
-  const panelTops = await page.locator("#map-hud summary").evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
-  const title = await page.locator(".place").boundingBox();
-  assert(new Set(panelTops).size === 1 && panelTops[0] < title.y, "HUD panels do not fit in one top row");
   await page.screenshot({path: "runtime/evidence/tracking-top-hud.png", animations: "disabled"});
   await page.reload();
   await page.locator("#map-hud").waitFor();
   assert(await page.locator("#refresh-rate").inputValue() === "2", "Refresh preference was lost");
   assert(await page.locator("#wall-palette").inputValue() === "dark-walls", "Terrain palette preference was lost");
   assert(!errors.length, JSON.stringify(errors));
-  return {centerErrorPixels: {walking, pipe, emerged}, rate: 2, hud: "top row", palette: "dark walls"};
+  return {cameraDisplacementPixels: {walking: walkingShift, atEdge: panDistance, waiting: cameraShift(waiting)},
+    cameraFrames: panSteps.filter(step => step > 1).length, rate: 2, hud: "top row", palette: "dark walls"};
 }

@@ -112,10 +112,10 @@ class CreatureStore:
             self.sources[source] = state
             pending_key = (source, session_id)
             buffered = self.pending.pop(pending_key, None)
-            if buffered and status not in ("menu", "ended"):
+            if buffered and status not in ("menu", "ended", "hibernating"):
                 for packet in buffered:
                     self._ingest(state, packet, self.clock())
-        if status in ("menu", "ended"):
+        if status in ("menu", "ended", "hibernating"):
             self._clear_source(state)
             return
         if region:
@@ -160,7 +160,7 @@ class CreatureStore:
             self.ignored += 1
             return False
 
-        if active.packet.status in ("menu", "ended"):
+        if active.packet.status in ("menu", "ended", "hibernating"):
             self.ignored += 1
             return False
 

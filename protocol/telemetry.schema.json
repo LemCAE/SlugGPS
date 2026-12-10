@@ -848,6 +848,7 @@
             "loading",
             "playing",
             "paused",
+            "hibernating",
             "menu",
             "ended"
           ],

@@ -3,6 +3,7 @@ import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
 import json
+import math
 from pathlib import Path
 import socket
 
@@ -23,11 +24,19 @@ POSITIONS = {
     "detail-neighbor": ("SU", "SU_A35", "playing"),
     "region": ("HI", "HI_B04", "playing"),
     "industrial-route": ("HI", "HI_C04", "playing"),
+    "industrial-wake": ("HI", "HI_C04", "playing"),
     "pause": ("HI", "HI_B04", "paused"),
     "shortcut": ("HI", "HI_B04", "shortcut"),
     "shortcut-moving": ("SU", "SU_A20", "shortcut"),
     "shortcut-waiting": ("SU", "SU_A35", "shortcut"),
+    "shortcut-no-flag": ("SU", "SU_A35", "shortcut"),
+    "shortcut-arrival": ("SU", "SU_A35", "shortcut"),
     "shortcut-emerged": ("SU", "SU_A35", "playing"),
+    "follow-idle": ("SU", "SU_A20", "playing"),
+    "follow-small": ("SU", "SU_A20", "playing"),
+    "follow-edge": ("SU", "SU_A20", "playing"),
+    "hibernate": ("SU", "SU_A35", "playing"),
+    "save-menu": (None, None, "menu"),
     "unknown-room": ("HI", "HI_UNKNOWN", "playing"),
     "unknown-region": ("XX", "XX_UNKNOWN", "playing"),
     "creatures-su": ("SU", "SU_A20", "playing"),
@@ -54,18 +63,19 @@ def main():
     app = create_app(provider, Settings(udp_port=0))
     base = app.router.lifespan_context
     stage = "initial"
+    session_number = 0
     sequence = 0
     creature_seq = 0
     creature_frame = 0
 
-    def emit_creatures(udp, target, region_code, room_name, active_stage, tick):
+    def emit_creatures(udp, target, session_id, region_code, room_name, active_stage, tick):
         nonlocal creature_seq, creature_frame
         if active_stage == "creatures-legacy":
             return
         creature_frame += 1
-        r_pkts = creature_packets(provider, "browser-test", creature_seq + 1, creature_frame,
+        r_pkts = creature_packets(provider, session_id, creature_seq + 1, creature_frame,
                                   region_code, room_name, "playing", tick, scope="realized")
-        a_pkts = creature_packets(provider, "browser-test", creature_seq + 10, creature_frame,
+        a_pkts = creature_packets(provider, session_id, creature_seq + 10, creature_frame,
                                   region_code, room_name, "playing", tick, scope="abstract")
         if active_stage == "creatures-su":
             # Put an abstract GreenLizard in SU_A20 too (and one in SU_A35) so single-room comparison shows both.
@@ -76,7 +86,6 @@ def main():
                 "tile_x": 14, "tile_y": 14, "alive": True, "realized": False,
                 "in_shortcut": False, "in_den": False, "precision": "tile", "body_size": 1.0,
             })
-            # Ensure pink lizard stays smoothly inside SU_A20 even if simulator tick shifts.
         elif active_stage == "creatures-su-abstract":
             # PinkLizard becomes abstract in SU_A20, GreenLizard becomes realized in SU_A35
             r_pkts[0]["creatures"] = [c for c in r_pkts[0]["creatures"] if c["id"] != "sim-creature-pink-1"]
@@ -125,12 +134,14 @@ def main():
 
                 async def emit():
                     nonlocal sequence
+                    last_playing = None
                     while True:
                         sequence += 1
                         active = POSITIONS[stage]
                         if active:
-                            packet = snapshot(provider, "browser-test", sequence, *active, sequence, False)
-                            if stage == "industrial-route":
+                            session_id = f"browser-test-{session_number}"
+                            packet = snapshot(provider, session_id, sequence, *active, sequence, False)
+                            if stage in ("industrial-route", "industrial-wake"):
                                 room = provider.region("downpour-white", "HI")["rooms"]["HI_C04"]
                                 packet["map_variant"] = "downpour"
                                 packet["players"][0].update(width_tiles=room["width"], height_tiles=room["height"])
@@ -140,9 +151,28 @@ def main():
                                                            height_tiles=shortcut_room["height"],
                                                            shortcut_tile_x=int(x - shortcut_room["x"]),
                                                            shortcut_tile_y=int(y - shortcut_room["y"]))
+                            elif stage == "shortcut-no-flag":
+                                packet["players"][0]["in_shortcut"] = None
+                            elif stage == "shortcut-arrival":
+                                x, y = exit_node["target"]["tile"]
+                                packet["players"][0].update(realized=True, shortcut_tile_x=x, shortcut_tile_y=y)
+                            elif stage.startswith("follow-"):
+                                player = packet["players"][0]
+                                center_x = player["width_tiles"] * 10
+                                player["x"] = {"follow-idle": center_x,
+                                               "follow-small": center_x + 50 * math.sin(sequence / 2),
+                                               "follow-edge": player["width_tiles"] * 19}[stage]
+                                player["y"] = player["height_tiles"] * 7
+                            if stage == "hibernate":
+                                packet = dict(last_playing or packet, session_id=session_id, sequence=sequence,
+                                              status="hibernating", rain_remaining_seconds=None, rain_state=None)
+                            elif stage == "save-menu":
+                                packet.update(rain_remaining_seconds=None, rain_state=None)
+                            elif packet["status"] == "playing":
+                                last_playing = packet
                             udp.sendto(json.dumps(packet).encode(), target)
                             if stage.startswith("creatures-"):
-                                emit_creatures(udp, target, active[0], active[1], stage, sequence)
+                                emit_creatures(udp, target, session_id, active[0], active[1], stage, sequence)
                         await asyncio.sleep(0.1)
 
                 sender = asyncio.create_task(emit())
@@ -161,9 +191,11 @@ def main():
 
     @app.post("/__test/stage/{name}")
     async def select_stage(name: str):
-        nonlocal stage
+        nonlocal stage, session_number
         if name not in POSITIONS:
             raise HTTPException(404)
+        if name != stage and ("save-menu" in (stage, name) or stage == "hibernate"):
+            session_number += 1
         stage = name
         return {"stage": stage}
 

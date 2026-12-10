@@ -17,7 +17,8 @@ const save = (key, value) => {
   try { localStorage.setItem("sluggps." + key, JSON.stringify(value)); }
   catch { /* The current view still works when browser storage is disabled. */ }
 };
-const statusNames = {loading: "载入中", playing: "游戏中", paused: "已暂停", menu: "主菜单", ended: "已结束"};
+const statusNames = {loading: "载入中", playing: "游戏中", paused: "已暂停", hibernating: "雨眠存档", menu: "主菜单", ended: "已结束"};
+const activeStatus = (status) => status === "playing" || status === "paused";
 const gameModes = {story: "剧情", meadow: "Rain Meadow", arena: "竞技场", other: "其他模式"};
 const precisionNames = {position: "精确定位", shortcut: "管道格定位", held: "最后确认位置", room: "房间级定位", unavailable: "地图不支持"};
 const hasRoomPoint = (mapping) => mapping?.precision === "position" || mapping?.precision === "shortcut";
@@ -33,9 +34,16 @@ let selection = {map: null, region: null};
 let mapRequest = null, terrainRequest = null;
 let lastState = null;
 let primary = null;
+let lastStoryPosition = null;
 let shortcutAnchors = new Map();
 let websocket = null, reconnectTimer = null, retryDelay = 400, transport = "connecting";
-let receivedAt = null, destination = null, route = null, lastRouteKey = "", routeVersion = 0;
+let receivedAt = null, destination = null, route = null, lastRouteKey = "", routeVersion = 0, routeOrigin = null;
+const destinationKey = "sluggps.destination";
+try {
+  const saved = JSON.parse(sessionStorage.getItem(destinationKey));
+  if (saved && [saved.id, saved.map, saved.region].every(value => typeof value === "string" && value)) destination = saved;
+} catch { /* Navigation works without browser storage. */ }
+renderDestination();
 let visited = new Map(), track = [], trackedSession = null, lastTrackSeq = null, drawn = "";
 let searchVersion = 0;
 let followedRoom = null;
@@ -69,11 +77,16 @@ $("layer").value = preference("layer", "all");
 if (!$("layer").value) $("layer").value = "all";
 $("follow").setAttribute("aria-pressed", String(follow));
 document.documentElement.dataset.theme = preference("theme", "dark");
-for (const [id, initial] of Object.entries({"detail-level": "auto", "room-follow": "pan", "creature-group": "all"})) {
+for (const [id, initial] of Object.entries({"detail-level": "auto", "room-follow": "fit", "creature-group": "all"})) {
   $(id).value = preference(id, initial);
   if (!$(id).value) $(id).value = initial;
   $(id).addEventListener("change", () => {
     save(id, $(id).value);
+    if (id === "room-follow" && follow) {
+      if ($(id).value === "pan") chart.followFitRoom = null;
+      followedRoom = null;
+      syncMap();
+    }
     detailLayer.schedule();
     updateLiveCreatures();
     updateRoomCreatureStats();
@@ -160,7 +173,8 @@ chart.map.on("moveend zoomend resize", () => {
   const center = chart.map.getCenter();
   const prefix = viewKey(chart.data.map_id, chart.data.id, chart.layout);
   delete savedViews[prefix];
-  savedViews[prefix] = {center: [center.lat, center.lng], zoom: chart.map.getZoom(), focus: chart.focusedRoom};
+  savedViews[prefix] = {center: [center.lat, center.lng], zoom: chart.map.getZoom(), focus: chart.focusedRoom,
+    flatImage: chart.projected ? chart.region.flat.image : null};
   const keys = Object.keys(savedViews);
   if (keys.length > 32) delete savedViews[keys[0]];
   clearTimeout(saveViewTimer);
@@ -192,13 +206,13 @@ function showMessage(message) {
   $("map-message").hidden = !message;
 }
 
-function setFollow(value) {
+function setFollow(value, center = false) {
   follow = value;
   chart.setFollowMode(follow);
   save("follow", follow);
   $("follow").setAttribute("aria-pressed", String(follow));
   if (!value) followedRoom = null;
-  if (value) syncMap(true);
+  if (value) syncMap(center);
 }
 
 function roomLog() {
@@ -240,7 +254,7 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
   const keepZoom = preserveZoom && Boolean(chart.data);
   mapRequest?.controller.abort();
   terrainRequest?.abort();
-  chart.followId = null;
+  chart.setFollowTarget(null);
   detailLayer.clear();
   liveCreatureLayer.clear();
   const request = {controller: new AbortController(), focus: focusRoom, layout};
@@ -283,18 +297,18 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
     if (signal.aborted) return;
     $("map-source").hidden = data.source !== "community_preview";
     const remembered = !keepZoom && !request.focus ? savedViews[viewKey(data.map_id, data.id, layout)] : null;
-    const restore = remembered?.center?.length === 2 && remembered.center.every(Number.isFinite) &&
+    const restore = (layout !== "flat" || remembered?.flatImage === data.flat?.image) &&
+      remembered?.center?.length === 2 && remembered.center.every(Number.isFinite) &&
       Number.isFinite(remembered.zoom) ? remembered : null;
     const hadFocus = Boolean(chart.focusedRoom);
     chart.setRegion(data, layout, keepZoom, restore);
     if (request.focus) chart.fitRoom(request.focus.room, request.focus.point);
     else if (follow && playerOnChart()) {
-      if ($("room-follow").value === "fit" && followedRoom) chart.fitRoom(primary.mapping.room);
-      else if (keepZoom || restore) {
+      if (keepZoom || restore) {
         if (hadFocus) chart.focusedRoom = primary.mapping.room;
         chart.focus(primary.mapping.room, primary.mapping.point);
       }
-      followedRoom = `${data.map_id}/${data.id}/${primary.mapping.room}`;
+      followRoom();
     }
     draw(true);
     await loadTerrain();
@@ -375,6 +389,18 @@ function playerOnChart() {
     && chart.data.map_id === lastState?.map_id;
 }
 
+function followRoom(recentered = false) {
+  const {room, precision} = primary.mapping;
+  const roomKey = `${chart.data.map_id}/${chart.data.id}/${room}`;
+  if (followedRoom !== roomKey) {
+    if (!recentered && $("room-follow").value === "fit") {
+      if (primary.in_shortcut || (precision === "held" && lastState.telemetry?.status !== "hibernating")) return;
+      chart.fitRoom(room, null, true);
+    } else if (chart.focusedRoom) chart.focusedRoom = room;
+  }
+  followedRoom = roomKey;
+}
+
 function syncMap(center = false) {
   const sample = lastState?.telemetry;
   const code = (primary?.region ?? sample?.region)?.toUpperCase();
@@ -386,14 +412,7 @@ function syncMap(center = false) {
     if (center && playerOnChart()) {
       chart.focus(primary.mapping.room, primary.mapping.point);
     }
-    if (playerOnChart()) {
-      const roomKey = `${chart.data.map_id}/${code}/${primary.mapping.room}`;
-      if (followedRoom && followedRoom !== roomKey) {
-        if ($("room-follow").value === "fit") chart.fitRoom(primary.mapping.room);
-        else if (chart.focusedRoom) chart.focusedRoom = primary.mapping.room;
-      }
-      followedRoom = roomKey;
-    }
+    if (playerOnChart()) followRoom(center);
   }
   draw(center);
 }
@@ -417,8 +436,10 @@ function draw(force = false) {
   const players = data.map_id === lastState?.map_id ? packet.players.filter((entry) =>
     data.id === (entry.region ?? packet.region)?.toUpperCase() && entry.mapping?.point) : [];
   const pin = playerOnChart() ? primary : null;
-  chart.setPlayers(players, pin, live && packet?.status === "playing", !live, follow && live);
-  if (force) chart.renderRoute(route?.map === data.map_id && route?.region === data.id ? route : null);
+  chart.followWholeRoom = $("room-follow").value === "fit";
+  chart.setPlayers(players, pin, live && packet?.status === "playing", !live, follow && live, packet?.sequence);
+  const visibleRoute = route?.map === data.map_id && route.region === data.id && route.rooms[0] === pin?.mapping?.room ? route : null;
+  if (force || chart.renderedRoute !== visibleRoute) chart.renderRoute(visibleRoute);
   const segments = [];
   if ($("trail").checked) {
     const regionKey = `${data.map_id}/${data.id}`;
@@ -439,13 +460,15 @@ function draw(force = false) {
 
 function remember(state, player) {
   const packet = state.telemetry;
-  if (!packet || state.connection !== "live") return;
+  if (!activeStatus(packet?.status) || state.connection !== "live") return;
   if (trackedSession !== packet.session_id) {
     trackedSession = packet.session_id;
     lastTrackSeq = null;
     track = [];
     visited = new Map();
-    if (destination) clearRoute();
+    routeOrigin = null;
+    lastRouteKey = "";
+    routeVersion += 1;
   }
   if (lastTrackSeq === packet.sequence || !state.map_id || !player?.mapping?.room) return;
   lastTrackSeq = packet.sequence;
@@ -478,7 +501,8 @@ function updateStatus() {
   setText("coords", player?.mapping?.precision === "shortcut" ? `管道格 X ${player.shortcut_tile_x}  Y ${player.shortcut_tile_y}`
     : `X ${player?.x?.toFixed(1) ?? "—"}  Y ${player?.y?.toFixed(1) ?? "—"}`);
   setText("precision", player ? precisionNames[player.mapping?.precision] || "地图不支持" : "等待位置");
-  const motion = player?.alive === false ? "已死亡" : player?.in_shortcut ? "通过管道" : statusNames[packet?.status];
+  const motion = activeStatus(packet?.status) && player?.alive === false ? "已死亡" :
+    activeStatus(packet?.status) && player?.in_shortcut ? "通过管道" : statusNames[packet?.status];
   const mode = gameModes[packet?.game_mode];
   setText("game-status", motion ? [motion, mode].filter(Boolean).join(" · ") : "—");
   setText("cycle", packet?.cycle ?? "—");
@@ -511,18 +535,48 @@ setInterval(describeFrame, 750);
 function preserveShortcutTracking(state) {
   const packet = state.telemetry;
   const nextAnchors = new Map();
-  const sameSession = packet?.session_id === lastState?.telemetry?.session_id && state.map_id === lastState?.map_id;
-  if (packet) packet.players = packet.players.map(player => {
+  const previous = lastState?.telemetry;
+  const sameSession = packet?.source === previous?.source && packet?.session_id === previous?.session_id
+    && state.map_id === lastState?.map_id;
+  if (activeStatus(packet?.status)) packet.players = packet.players.map(player => {
     const saved = sameSession ? shortcutAnchors.get(player.id) : null;
     if (hasRoomPoint(player.mapping)) {
       nextAnchors.set(player.id, {mapping: player.mapping, region: player.region ?? packet.region});
       return player;
     }
-    if (!player.in_shortcut || !saved) return player;
+    if (!saved || player.alive === false || (player.in_shortcut !== true && player.realized === true)) return player;
     nextAnchors.set(player.id, saved);
     return {...player, room: saved.mapping.room, region: saved.region, mapping: {...saved.mapping, precision: "held"}};
   });
   shortcutAnchors = nextAnchors;
+}
+
+function preserveStoryPosition(state) {
+  const packet = state.telemetry;
+  const saved = lastStoryPosition;
+  if (!packet || state.connection !== "live" || (saved && (saved.source !== packet.source ||
+      (state.map_id && saved.map !== state.map_id) || (packet.region && saved.region !== packet.region) ||
+      (packet.game_mode && packet.game_mode !== "story")))) lastStoryPosition = null;
+  if (!packet || state.connection !== "live") return;
+
+  const hibernating = packet.status === "hibernating";
+  if (activeStatus(packet.status) || hibernating) {
+    const player = packet.players.find(entry => entry.is_local === true &&
+      (hasRoomPoint(entry.mapping) || (hibernating && entry.mapping?.precision === "held")));
+    const region = player?.region ?? packet.region;
+    if (packet.game_mode === "story" && state.map_id && region && player) {
+      lastStoryPosition = {source: packet.source, session: packet.session_id, map: state.map_id, region,
+        id: player.id, mapping: player.mapping};
+    } else if (packet.game_mode !== "story" || !state.map_id || saved?.session !== packet.session_id) {
+      lastStoryPosition = null;
+    }
+    return;
+  }
+
+  if (!lastStoryPosition || packet.players.length || !["menu", "ended", "loading"].includes(packet.status)) return;
+  const {map, region, id, mapping} = lastStoryPosition;
+  state.map_id = map;
+  packet.players = [{id, region, is_local: true, room: mapping.room, mapping: {...mapping, precision: "held"}}];
 }
 
 function connect() {
@@ -545,6 +599,7 @@ function connect() {
   socket.onmessage = ({data}) => {
     const message = JSON.parse(data);
     preserveShortcutTracking(message);
+    preserveStoryPosition(message);
     lastState = message;
     const players = message.telemetry?.players || [];
     primary = players.find((entry) => entry.is_local === true && entry.realized)
@@ -566,14 +621,27 @@ function connect() {
   };
 }
 
+function renderDestination() {
+  $("clear-route").hidden = !destination;
+  $("hud-destination").hidden = !destination;
+  if (destination) setText("hud-destination", destination.id === "@shelter" ? "庇护所" : destination.id);
+}
+
+function saveDestination() {
+  try {
+    if (destination) sessionStorage.setItem(destinationKey, JSON.stringify(destination));
+    else sessionStorage.removeItem(destinationKey);
+  } catch { /* Navigation still works for the current page. */ }
+  renderDestination();
+}
+
 async function setDestination(id) {
   if (!chart.data) return;
   destination = {id, map: chart.data.map_id, region: chart.data.id};
   route = null;
   lastRouteKey = "";
-  $("clear-route").hidden = false;
-  setText("hud-destination", id === "@shelter" ? "庇护所" : id);
-  $("hud-destination").hidden = false;
+  routeVersion += 1;
+  saveDestination();
   chart.renderRoute(null);
   await refreshRoute();
 }
@@ -583,18 +651,19 @@ function clearRoute() {
   route = null;
   lastRouteKey = "";
   routeVersion += 1;
-  $("clear-route").hidden = true;
-  $("hud-destination").hidden = true;
+  saveDestination();
   chart.renderRoute(null);
   setText("route-note", "点选地图中的房间、庇护所或业力门。");
 }
 
 async function refreshRoute() {
   const packet = lastState?.telemetry;
+  const hibernating = packet?.status === "hibernating";
   const start = primary?.room?.toUpperCase();
   const region = (primary?.region || packet?.region)?.toUpperCase();
   const mapId = lastState?.map_id;
-  if (!destination || !start || !mapId || !region || lastState.connection !== "live" || transport !== "connected") {
+  if (!destination || !start || !mapId || !region || lastState.connection !== "live" || transport !== "connected" ||
+      (!hibernating && !activeStatus(packet?.status))) {
     lastRouteKey = "";
     setText("route-note", "等待实时定位后计算路线。");
     return;
@@ -610,7 +679,10 @@ async function refreshRoute() {
     return;
   }
   if (destination.map !== mapId || (destination.id === "@shelter" && destination.region !== region)) {
-    if (destination.id === "@shelter") destination = {id: "@shelter", map: mapId, region};
+    if (destination.id === "@shelter") {
+      destination = {id: "@shelter", map: mapId, region};
+      saveDestination();
+    }
     else {
       route = null;
       lastRouteKey = "";
@@ -621,12 +693,24 @@ async function refreshRoute() {
     }
   }
   const params = new URLSearchParams({map_id: mapId, region, start, target: destination.id, target_region: destination.region});
-  const key = params.toString();
+  const roomKey = `${mapId}/${region}/${start}`;
+  if (routeOrigin?.room !== roomKey) routeOrigin = null;
+  if ((primary.mapping?.precision === "position" || (hibernating && primary.mapping?.precision === "held")) &&
+      Number.isFinite(primary.x) && Number.isFinite(primary.y)) {
+    const x = Math.floor(primary.x / 20), y = Math.floor(primary.y / 20);
+    if (x >= 0 && y >= 0 && (!routeOrigin || Math.max(Math.abs(routeOrigin.x - x), Math.abs(routeOrigin.y - y)) >= 4))
+      routeOrigin = {room: roomKey, x, y};
+  }
+  if (routeOrigin) {
+    params.set("start_tile_x", routeOrigin.x);
+    params.set("start_tile_y", routeOrigin.y);
+  }
+  const key = `${params}|${hibernating}`;
   if (key === lastRouteKey) return;
   lastRouteKey = key;
   const request = ++routeVersion;
   try {
-    const result = await getJson("/api/route?" + key);
+    const result = await getJson("/api/route?" + params);
     if (request !== routeVersion) return;
     if ($("spoilers").checked && result.steps.some(({region: code, room}) => !visited.get(mapId + "/" + code)?.has(room))) {
       route = null;
@@ -639,9 +723,17 @@ async function refreshRoute() {
       const hint = exit && room ? `，出口位于房间内 (${Math.round((exit[1] - room.x) * 20)}, ${Math.round((exit[0] - room.y) * 20)})` : "";
       const goal = result.steps.at(-1);
       const crossing = result.transition ? `经 ${result.transition.gate} 前往 ${result.transition.region}。` : "";
-      const advisory = "通行条件请在游戏内确认。";
-      setText("route-note", next ? `前往 ${goal.room} · ${result.total_steps} 次换房。下一站 ${next}${hint}。${crossing}${advisory}`
-        : crossing ? crossing + advisory : `已在目标房间 ${start}。`);
+      const cautionNames = {movement: "确认跳跃或攀爬条件", ascent: "上行需确认落脚或攀爬条件",
+        worm_grass: "舌草路段", rain_deer: "舌草路段可能需要雨鹿"};
+      const severity = {movement: 1, ascent: 2, worm_grass: 3, rain_deer: 4};
+      const priority = entry => Math.max(0, ...entry.conditions.map(condition => severity[condition] ?? 0));
+      const cautions = (result.cautions ?? []).filter(entry => priority(entry) > 0).sort((a, b) => priority(b) - priority(a))
+        .slice(0, 3).map(({room: name, conditions}) => `${name} · ${conditions.map(c => cautionNames[c]).filter(Boolean).join("、")}`);
+      if (result.cautions?.some(entry => entry.conditions.includes("unverified"))) cautions.push("部分房内通路缺少数据");
+      const advisory = cautions.length ? cautions.join("；") + "。" : "通行条件请在游戏内确认。";
+      const location = hibernating ? "雨眠中，按最后确认的位置规划。" : "";
+      setText("route-note", location + (next ? `前往 ${goal.room} · ${result.total_steps} 次换房。下一站 ${next}${hint}。${crossing}${advisory}`
+        : crossing ? crossing + advisory : `已在目标房间 ${start}。`));
     }
     if (chart.data?.id === region && chart.data.map_id === mapId) chart.renderRoute(route);
   } catch (error) {
@@ -650,7 +742,7 @@ async function refreshRoute() {
     chart.renderRoute(null);
     setText("route-note", error.message === "community_preview_no_route" ? "守望者社区预览仅支持地图浏览和房间级定位。" :
       error.message === "unknown_room" ? "当前位置或目标房间缺少地图数据。" :
-      error.message === "no_route" ? "地图未找到可连接的路线。" : "无法获取路线，请检查服务连接。");
+      error.message === "no_route" ? "从当前位置未找到可连通的路线，请检查所在通路。" : "无法获取路线，请检查服务连接。");
   }
 }
 
@@ -719,7 +811,7 @@ $("follow").addEventListener("click", () => setFollow(!follow));
 $("locate").addEventListener("click", () => {
   if (playerOnChart() && mapLayout() === "layered" && $("layer").value !== "all" && +$("layer").value !== primary.mapping.layer) $("layer").value = "all";
   if (chart.focusedRoom && playerOnChart()) chart.focusedRoom = primary.mapping.room;
-  setFollow(true);
+  setFollow(true, true);
 });
 $("focus-room").addEventListener("click", () => {
   const code = (primary?.region || lastState?.telemetry?.region)?.toUpperCase();

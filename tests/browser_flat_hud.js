@@ -25,7 +25,10 @@ async (page) => {
   assert(stage.ok(), "Unable to start industrial route fixture");
   await page.setViewportSize({width: 1280, height: 800});
   await page.goto(origin + "/__test/preferences");
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem("sluggps.room-follow", JSON.stringify("pan"));
+  });
   await page.goto(origin);
   await page.waitForFunction(() => document.querySelector("#campaign").value === "downpour-white"
     && document.querySelector("#map-message").hidden && document.querySelectorAll("#map img.leaflet-image-layer").length === 3);
@@ -54,15 +57,24 @@ async (page) => {
     await search(room);
     await page.waitForFunction(() => !document.querySelector("#map").classList.contains("leaflet-zoom-anim"));
     const marker = page.locator(`[data-room="${room}"][data-kind="exit"][data-id="${id}"]`);
-    await marker.waitFor();
-    errorInPixels.push(await marker.evaluate((element, index) => {
+    const anchor = room === "HI_S02" ? page.locator(`.room-vector[data-room="${room}"]`) : marker;
+    await anchor.waitFor();
+    if (room === "HI_S02") assert(!await marker.count(), "The shelter's inside exit still shows a marker");
+    if (room === "HI_A21" && index === 2) {
+      assert((await marker.getAttribute("title")).startsWith("庇护所入口 · HI_S02"), "Flat layout missed the shelter entrance");
+    }
+    errorInPixels.push(await anchor.evaluate((element, {index, id}) => {
       const paths = [...document.querySelectorAll(".route-link")];
       if (paths.length !== 2) throw new Error(`Expected two route links, got ${paths.length}`);
       const path = paths[Math.floor(index / 2)];
       const point = path.getPointAtLength(index % 2 ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM());
       const box = element.getBoundingClientRect();
-      return Math.hypot(point.x - box.x - box.width / 2, point.y - box.y - box.height / 2);
-    }, index));
+      const [tileX, tileY] = id.split(":").map(Number);
+      const [, , width, height] = element.getAttribute("viewBox")?.split(" ").map(Number) ?? [];
+      const x = width ? (tileX + .5) / width : .5;
+      const y = height ? 1 - (tileY + .5) / height : .5;
+      return Math.hypot(point.x - box.x - box.width * x, point.y - box.y - box.height * y);
+    }, {index, id}));
   }
   assert(errorInPixels.every(distance => distance <= 2), `Route endpoint offset ${errorInPixels}`);
   const sharedCurves = await page.evaluate(() => {
@@ -95,7 +107,7 @@ async (page) => {
     await page.waitForFunction(() => !document.querySelector("#map").classList.contains("leaflet-zoom-anim"));
   }
   await page.screenshot({path: evidence + "/flat-industrial-route.png", animations: "disabled"});
-  passed.push("Flat Industrial Complex route endpoints align with all four markers");
+  passed.push("Flat Industrial Complex route endpoints align with four exit tiles, including the shelter entrance");
 
   await page.locator('[data-dock="live"]').click();
   await page.locator("#hud-live summary").getByText("HI_C04").waitFor();

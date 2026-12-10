@@ -1,4 +1,5 @@
 """Decode installed Rain World room map topology for the read-only chart."""
+from array import array
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -96,8 +97,8 @@ def chart_geometry(tiles, width, height, water):
             "background": "".join(backwalls), "water": water if 0 <= water < height else None}
 
 
-@lru_cache(maxsize=56)
-def load_room(path):
+@lru_cache(maxsize=8)
+def read_room_tiles(path):
     lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     if len(lines) < 12:
         raise ValueError("Missing room tile row")
@@ -125,6 +126,101 @@ def load_room(path):
         if tile.terrain == ENTRANCE:
             kind, end, path_points = trace_pipe(start, tiles)
             entrances.append((kind, start, end, path_points, index_of.get(end)))
+    return width, height, water, tiles, nodes, entrances
+
+
+@lru_cache(maxsize=56)
+def load_room(path):
+    width, height, water, tiles, nodes, entrances = read_room_tiles(path)
     specials = [(kind, cell) for cell, tile in tiles.items()
                 for flag, kind in TILE_SPECIAL.items() if flag in tile.flags]
     return width, height, nodes, entrances, specials, chart_geometry(tiles, width, height, water)
+
+
+@dataclass(frozen=True)
+class RoomTopology:
+    width: int
+    height: int
+    zones: array
+    exits: frozenset[tuple[int, int]]
+    supports: bytes
+    grass: frozenset[tuple[int, int]]
+    shortcuts: dict[tuple[int, int], tuple[int, int]]
+
+    def zone(self, x, y, *, at_exit=False):
+        if not (0 <= x < self.width and 0 <= y < self.height) or (at_exit and (x, y) not in self.exits):
+            return None
+        return self.zones[y * self.width + x] or None
+
+
+@lru_cache(maxsize=192)
+def navigation_topology(path):
+    width, height, water, tiles, _, entrances = read_room_tiles(path)
+    available = {(x, y) for (x, y), tile in tiles.items() if tile.terrain != SOLID}
+    shortcuts = {start: end for kind, start, end, _, _ in entrances if kind == "normal"}
+    shortcuts = {start: end for start, end in shortcuts.items() if shortcuts.get(end) == start}
+    zones = array("I", [0]) * (width * height)
+    zone = 0
+    for origin in tiles:
+        if origin not in available:
+            continue
+        zone += 1
+        available.remove(origin)
+        pending = [origin]
+        while pending:
+            x, y = pending.pop()
+            zones[y * width + x] = zone
+            neighbors = [(x + dx, y + dy) for dx, dy in CARDINAL]
+            if (x, y) in shortcuts:
+                neighbors.append(shortcuts[x, y])
+            for cell in neighbors:
+                if cell in available:
+                    available.remove(cell)
+                    pending.append(cell)
+    exits = frozenset(start for kind, start, _, _, _ in entrances if kind == "exit")
+    supports = bytearray(width * height)
+    grass = set()
+    beams = {cell for cell, tile in tiles.items() if tile.flags & {1, 2}}
+    for (x, y), tile in tiles.items():
+        if 11 in tile.flags:
+            grass.update((x, y + dy) for dy in range(3) if (x, y + dy) in tiles)
+        if tile.terrain == SOLID:
+            continue
+        footing = any((below := tiles.get((x, y - dy))) is not None and below.terrain in (SOLID, SLOPE, FLOOR)
+                      for dy in (1, 2, 3))
+        wall_jump = all((side := tiles.get((x + dx, y))) is not None and side.terrain == SOLID for dx in (-1, 1))
+        supports[y * width + x] = footing or wall_jump or 0 <= y <= water or any((x + dx, y) in beams for dx in (-1, 0, 1))
+    return RoomTopology(width, height, zones, exits, bytes(supports), frozenset(grass), shortcuts)
+
+
+@lru_cache(maxsize=256)
+def movement_reach(path, start, avoid_grass):
+    """An estimate from solid ground, beams, water and drops, without simulating jumps."""
+    topology = navigation_topology(path)
+    width, height = topology.width, topology.height
+    reached = bytearray(width * height)
+    if not topology.zone(*start):
+        return bytes(reached)
+    hazards = topology.grass if avoid_grass else ()
+    pending = [start]
+    reached[start[1] * width + start[0]] = 1
+    while pending:
+        x, y = pending.pop()
+        supported = topology.supports[y * width + x]
+        pipe = topology.shortcuts.get((x, y))
+        neighbors = [(x + dx, y + dy) for dx, dy in CARDINAL]
+        if pipe:
+            neighbors.append(pipe)
+        for nx, ny in neighbors:
+            cell = (nx, ny)
+            if cell in hazards or not topology.zone(nx, ny):
+                continue
+            index = ny * width + nx
+            if reached[index]:
+                continue
+            landing = topology.supports[index]
+            if cell != pipe and ((ny > y and not (supported and landing)) or (ny == y and not (supported or landing))):
+                continue
+            reached[index] = 1
+            pending.append(cell)
+    return bytes(reached)

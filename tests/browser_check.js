@@ -55,7 +55,10 @@ async (page) => {
   await stage("initial");
   await page.setViewportSize({width: 1920, height: 1080});
   await page.goto(origin + "/__test/preferences");
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem("sluggps.room-follow", JSON.stringify("pan"));
+  });
   await page.goto(origin);
   await text(page, "room", "SU_A22");
   await text(page, "source", "模拟模式");

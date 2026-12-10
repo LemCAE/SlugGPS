@@ -19,7 +19,7 @@ export const CREATURE_NAMES = {
   BlizzardLizard: "暴雪蜥蜴",
   IndigoLizard: "靛蓝蜥蜴",
   PeachLizard: "桃色蜥蜴",
-  Fly: "蝙蝠", Batfly: "蝙蝠",
+  Fly: "蝠蝇", Batfly: "蝠蝇", WormGrass: "舌草",
   CicadaA: "白蝉乌贼", CicadaB: "黑蝉乌贼",
   Snail: "爆破蜗牛",
   Leech: "红水蛭", SeaLeech: "蓝水蛭", JungleLeech: "丛林水蛭",
@@ -51,7 +51,7 @@ export const CREATURE_NAMES = {
 };
 
 const SYMBOL_ALIASES = {
-  Fly: "batfly",
+  Fly: "batfly", Batfly: "batfly", WormGrass: "wormgrass",
   FireBug: "Firebug",
   AquaCenti: "Aquapede",
   HunterDaddy: "HunterDaddy",
@@ -112,7 +112,7 @@ export function resolveCreatureSymbol(symbols, species, variant) {
   return match ? map[match] : null;
 }
 
-const SMALL_SWARM_SPECIES = new Set(["Fly", "Spider", "Leech", "SeaLeech", "JungleLeech"]);
+const SMALL_SWARM_SPECIES = new Set(["Fly", "Batfly", "WormGrass", "Spider", "Leech", "SeaLeech", "JungleLeech"]);
 
 function clusterKey(creature, room) {
   return `${room}|${creature.species}|${creature.realized ? 1 : 0}|${creature.alive === false ? 0 : 1}`;
@@ -405,8 +405,7 @@ export class LiveCreatureLayer {
     return section;
   }
 
-  _collapseSwarms(creatures, level) {
-    if (level !== "browse") return creatures;
+  _collapseSwarms(creatures) {
     const buckets = new Map();
     const others = [];
     for (const c of creatures) {
@@ -423,19 +422,19 @@ export class LiveCreatureLayer {
       }
     }
     for (const [key, group] of buckets.entries()) {
-      if (group.length < 4) {
+      if (group.length < 2) {
         others.push(...group);
       } else {
         const avgLat = group.reduce((sum, item) => sum + item.mapping.point[0], 0) / group.length;
         const avgLng = group.reduce((sum, item) => sum + item.mapping.point[1], 0) / group.length;
-        const lead = group[0];
+        const distance = ({mapping}) => Math.hypot(mapping.point[0] - avgLat, mapping.point[1] - avgLng);
+        const lead = group.reduce((nearest, candidate) => distance(candidate) < distance(nearest) ? candidate : nearest);
         others.push({
           ...lead,
           id: "swarm:" + key,
           _swarmCount: group.length,
           vx: null,
           vy: null,
-          mapping: {...lead.mapping, point: [avgLat, avgLng]},
         });
       }
     }
@@ -443,7 +442,7 @@ export class LiveCreatureLayer {
   }
 
   _renderMarkers(creatures, options, moving, stale, now) {
-    const items = this._collapseSwarms(creatures, options.detailLevel);
+    const items = this._collapseSwarms(creatures);
     const visible = new Set();
     for (const creature of items) {
       const mapping = creature.mapping;
@@ -615,7 +614,6 @@ export class LiveCreatureLayer {
           `聚集数量：${creature._swarmCount}`,
           `所在房间：${m.room || creature.room || "未知"}`,
           `生存状态：${creature.alive === false ? "已死亡" : "存活"} · ${creature.realized ? "已实体化" : "抽象模拟"}`,
-          "提示：放大至房间细节可查看单个实体",
         ]
       : [
           `实体 ID：${creature.id}`,
@@ -656,6 +654,7 @@ export class LiveCreatureLayer {
 
     for (const creature of creatures) {
       const m = creature.mapping;
+      if (SMALL_SWARM_SPECIES.has(creature.species)) continue;
       if (m?.precision !== "precise" || creature.in_shortcut || !m.point || !this.chart.painted?.has(m.room)) continue;
       if (this.trails.size >= maxTracked && !this.trails.has(creature.id) && this.selectedId !== creature.id) continue;
       activeIds.add(creature.id);

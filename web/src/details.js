@@ -5,8 +5,8 @@ const NODES = {
   gate_crossing: ["跨区交通管道", "RegionTransportation"], den: ["生物巢穴入口", "CreatureHole"],
   sealed: ["封闭管道", "DeadEnd"], dead: ["死路管道", "DeadEnd"],
   npc: ["NPC 通行点", "NPCTransportation"], transport: ["区域交通入口", "RegionTransportation"],
-  hive: ["蝙蝠巢", "hivetile"], waterfall: ["落水点", "waterfall"],
-  garbagehole: ["垃圾虫巢", "garbagehole"], wormgrass: ["虫草", "wormgrass"]
+  hive: ["蝠蝇巢", "hivetile"], waterfall: ["落水点", "waterfall"],
+  garbagehole: ["垃圾虫巢", "garbagehole"], wormgrass: ["舌草", "wormgrass"]
 };
 const NODE_TOGGLES = {normal: "pipes", exit: "exits", gate_crossing: "gate-crossings", den: "dens",
   sealed: "sealed", dead: "dead", npc: "npc", transport: "transports"};
@@ -140,6 +140,7 @@ export class DetailLayer {
     this.hash = "";
     this.map.closePopup();
     this.clearLayers();
+    this.chart.showShelterOverview(new Set());
   }
 
   clearLayers() {
@@ -243,23 +244,27 @@ export class DetailLayer {
   render(rooms, region, level, settings, group) {
     this.clearLayers();
     const detailed = level === "detail";
+    const shelterEntrances = new Set();
     for (const [room, detail] of rooms) {
+      const tags = settings.poi && this.chart.sheltersWithEntrances.has(room.id)
+        ? detail?.tags?.filter(tag => tag !== "SHELTER" && tag !== "ANCIENTSHELTER") : detail?.tags;
       L.marker([room.y + room.height, room.x + room.width / 2], {
-        pane: "room-labels", icon: mapLabel(room, detail?.tags, settings.tags), interactive: false, keyboard: false,
+        pane: "room-labels", icon: mapLabel(room, tags, settings.tags), interactive: false, keyboard: false,
       }).addTo(this.labels);
       if (!detail?.available) continue;
       if (detailed && settings.geometry && detail.geometry) {
         L.svgOverlay(roomVector(room, detail.geometry), roomBounds(room), {pane: "room-vectors"}).addTo(this.terrain);
       }
-      this.renderNodes(room, detail, region, detailed, settings);
+      this.renderNodes(room, detail, region, detailed, settings, shelterEntrances);
       this.renderObjects(room, detail, settings, detailed);
       if (detailed && settings.creatures) {
         for (const den of detail.spawns) this.renderDen(room, den, group);
       }
     }
+    this.chart.showShelterOverview(shelterEntrances);
   }
 
-  renderNodes(room, detail, region, detailed, settings) {
+  renderNodes(room, detail, region, detailed, settings, shelterEntrances) {
     const traces = new Set();
     for (const node of detail.markers) {
       const exit = ["exit", "gate_crossing", "sealed"].includes(node.kind);
@@ -273,15 +278,21 @@ export class DetailLayer {
               dashArray: "3 3", interactive: false}).addTo(this.lines);
         }
       }
-      if (!settings[NODE_TOGGLES[node.kind] ?? "tags"]) continue;
+      const target = node.target;
+      const allowed = target && this.targetAllowed(target);
+      const shelter = settings.poi && node.kind === "exit" && room.poi !== "shelter" && allowed && target.region === region
+        && this.chart.data.rooms[target.room]?.poi === "shelter";
+      if (settings.poi && node.kind === "exit" && this.chart.sheltersWithEntrances.has(room.id)) continue;
+      if (!shelter && !settings[NODE_TOGGLES[node.kind] ?? "tags"]) continue;
       const [typeLabel, icon] = NODES[node.kind];
-      const facility = settings.poi && node.kind === "exit" && detail.anchor?.join(",") === node.point.join(",") && room.poi;
-      const label = facility ? (facility === "shelter" ? "庇护所入口" : "业力门入口") : typeLabel;
+      const facility = shelter ? "shelter" : settings.poi && node.kind === "exit" &&
+        detail.anchor?.join(",") === node.point.join(",") && room.poi;
+      const label = shelter ? `庇护所入口 · ${target.room}` : facility ? (facility === "shelter" ? "庇护所入口" : "业力门入口") : typeLabel;
       const sprite = (facility ? this.symbols.room_tags?.[facility] : null) ?? this.symbols.symbols?.[icon];
       const popup = element("section", null, "detail-popup");
       popup.append(element("strong", label), element("p", `${room.id} · 地形格 (${node.tile.join(", ")})`));
-      const target = node.target;
-      if (target && this.targetAllowed(target)) {
+      if (node.tile_count > 1) popup.append(element("p", `这一处覆盖 ${node.tile_count} 个地形格。`));
+      if (allowed) {
         const text = node.kind === "normal" ? "查看另一端"
           : `前往 ${target.room}${target.region !== region ? ` · ${target.region}` : ""}`;
         popup.append(element("p", `目标 ${target.room}${target.tile ? ` · 地形格 (${target.tile.join(", ")})` : " · 出口坐标缺失"}`));
@@ -298,6 +309,7 @@ export class DetailLayer {
         popup.append(element("p", "目的地受游戏状态影响"));
       }
       this.marker(room, node.point, node.kind, label, sprite, popup, node.id);
+      if (shelter) shelterEntrances.add(`${room.id}/${target.room}`);
     }
   }
 
