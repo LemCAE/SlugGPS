@@ -1,4 +1,5 @@
 import {Chart} from "./chart.js";
+import {DetailLayer} from "./details.js";
 
 const $ = (id) => document.getElementById(id);
 const setText = (id, value) => {
@@ -17,7 +18,7 @@ const save = (key, value) => {
 const statusNames = {loading: "载入中", playing: "游戏中", paused: "已暂停", menu: "主菜单", ended: "已结束"};
 const gameModes = {story: "剧情", meadow: "Rain Meadow", arena: "竞技场", other: "其他模式"};
 const precisionNames = {position: "精确定位", room: "房间级定位", unavailable: "地图不支持"};
-const chart = new Chart(setDestination, () => setFollow(false));
+const chart = new Chart(setDestination, () => setFollow(false), focusSelected);
 let token = "";
 try { token = sessionStorage.getItem("sluggps.token") || ""; } catch { /* storage optional */ }
 let follow = preference("follow", true);
@@ -30,20 +31,35 @@ let websocket = null, reconnectTimer = null, retryDelay = 400, transport = "conn
 let receivedAt = null, destination = null, route = null, lastRouteKey = "", routeVersion = 0;
 let visited = new Map(), track = [], trackedSession = null, lastTrackSeq = null, drawn = "";
 let searchVersion = 0;
+let followedRoom = null;
+let symbols = {};
+const savedViews = preference("mapViews", {});
+let saveViewTimer = null;
 
-const checkboxes = {poi: true, trail: true, spoilers: false};
+const checkboxes = {poi: true, trail: true, spoilers: false, "show-geometry": true, "show-connections": true,
+  "show-exits": true, "show-pipes": true, "show-dens": true, "show-creatures": true, "show-tags": true,
+  "show-food": true, "show-pearl": false, "show-unlock": false, "show-items": false, "show-other": false,
+  "show-hide-reveals": false};
 for (const [id, initial] of Object.entries(checkboxes)) {
   $(id).checked = preference(id, initial);
   $(id).addEventListener("change", () => {
     save(id, $(id).checked);
     draw(true);
-    search();
+    if (id === "spoilers") search();
   });
 }
 $("layer").value = preference("layer", "all");
 if (!$("layer").value) $("layer").value = "all";
 $("follow").setAttribute("aria-pressed", String(follow));
 document.documentElement.dataset.theme = preference("theme", "dark");
+for (const [id, initial] of Object.entries({"detail-level": "auto", "room-follow": "pan", "creature-group": "all"})) {
+  $(id).value = preference(id, initial);
+  if (!$(id).value) $(id).value = initial;
+  $(id).addEventListener("change", () => {
+    save(id, $(id).value);
+    detailLayer.schedule();
+  });
+}
 
 async function fetchLocal(path, signal) {
   const headers = token ? {Authorization: "Bearer " + token} : {};
@@ -64,6 +80,20 @@ async function fetchLocal(path, signal) {
 }
 
 const getJson = async (path, signal) => (await fetchLocal(path, signal)).json();
+const detailLayer = new DetailLayer(chart, getJson, jumpTo, targetAllowed);
+
+chart.map.on("moveend zoomend resize", () => {
+  detailLayer.schedule();
+  if (!chart.data || chart.data.id !== selection.region || chart.data.map_id !== selection.map) return;
+  const center = chart.map.getCenter();
+  const prefix = `${chart.data.map_id}/${chart.data.id}`;
+  delete savedViews[prefix];
+  savedViews[prefix] = {center: [center.lat, center.lng], zoom: chart.map.getZoom(), focus: chart.focusedRoom};
+  const keys = Object.keys(savedViews);
+  if (keys.length > 32) delete savedViews[keys[0]];
+  clearTimeout(saveViewTimer);
+  saveViewTimer = setTimeout(() => save("mapViews", savedViews), 180);
+});
 
 function options(select, list, label) {
   select.replaceChildren(...list.map((item) => new Option(label(item), item.id)));
@@ -79,6 +109,7 @@ function setFollow(value) {
   follow = value;
   save("follow", follow);
   $("follow").setAttribute("aria-pressed", String(follow));
+  if (!value) followedRoom = null;
   if (value) syncMap(true);
 }
 
@@ -87,22 +118,43 @@ function roomLog() {
   return visited.get(key) || new Set();
 }
 
+function targetAllowed(target) {
+  return !$("spoilers").checked || visited.get(`${selection.map}/${target.region}`)?.has(target.room);
+}
+
+function focusSelected(room) {
+  setFollow(false);
+  chart.fitRoom(room);
+  draw(true);
+  detailLayer.schedule();
+}
+
+function jumpTo(target) {
+  if (!targetAllowed(target)) return;
+  setFollow(false);
+  loadRegion(selection.map, target.region, false, target);
+}
+
 async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
+  if (typeof focusRoom === "string") focusRoom = {room: focusRoom};
   if (mapRequest && selection.map === mapId && selection.region === code) {
     if (focusRoom) mapRequest.focus = focusRoom;
     return;
   }
   if (selection.map === mapId && selection.region === code && chart.data) {
-    if (focusRoom) chart.focus(focusRoom);
+    if (focusRoom) {
+      chart.fitRoom(focusRoom.room, focusRoom.point);
+      draw(true);
+    }
     return;
   }
   mapRequest?.controller.abort();
+  detailLayer.clear();
   const request = {controller: new AbortController(), focus: focusRoom};
   mapRequest = request;
   const signal = request.controller.signal;
   selection = {map: mapId, region: code};
   drawn = "";
-  if (follow && $("layer").value !== "all") $("layer").value = "all";
   $("campaign").value = mapId ?? "";
   setText("region-code", code || "—");
   setText("region-name", "地图");
@@ -131,9 +183,21 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
     }
     const data = await getJson(`/api/maps/${mapId}/regions/${code}`, signal);
     if (signal.aborted) return;
-    chart.setRegion(data, preserveZoom);
-    if (request.focus) chart.focus(request.focus);
-    else if (follow && playerOnChart()) chart.keepInView(primary.mapping.point);
+    const remembered = !preserveZoom && !request.focus ? savedViews[`${data.map_id}/${data.id}`] : null;
+    const restore = remembered?.center?.length === 2 && remembered.center.every(Number.isFinite) &&
+      Number.isFinite(remembered.zoom) ? remembered : null;
+    const hadFocus = Boolean(chart.focusedRoom);
+    chart.setRegion(data, preserveZoom, restore);
+    if (request.focus) chart.fitRoom(request.focus.room, request.focus.point);
+    else if (follow && playerOnChart()) {
+      if ($("room-follow").value === "fit" && followedRoom) chart.fitRoom(primary.mapping.room);
+      else if (preserveZoom || restore) {
+        if (hadFocus) chart.focusedRoom = primary.mapping.room;
+        chart.focus(primary.mapping.room, primary.mapping.point);
+      }
+      else chart.keepInView(primary.mapping.point);
+      followedRoom = `${data.map_id}/${data.id}/${primary.mapping.room}`;
+    }
     draw(true);
     showMessage("正在载入地图图层 0/3");
     let loaded = 0;
@@ -157,7 +221,7 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
     }));
     if (signal.aborted) return;
     showMessage(images.some((image) => image.status === "rejected") ? "部分地图图层不可用，仍可查看房间和连接。" : "");
-    if (request.focus) chart.focus(request.focus);
+    if (request.focus && chart.focusedRoom !== request.focus.room) chart.fitRoom(request.focus.room, request.focus.point);
   } catch (error) {
     if (!signal.aborted) {
       chart.clear();
@@ -182,8 +246,15 @@ function syncMap(center = false) {
       return;
     }
     if (center && playerOnChart()) {
-      if ($("layer").value !== "all" && +$("layer").value !== primary.mapping.layer) $("layer").value = "all";
       chart.focus(primary.mapping.room, primary.mapping.point);
+    }
+    if (playerOnChart()) {
+      const roomKey = `${chart.data.map_id}/${code}/${primary.mapping.room}`;
+      if (followedRoom && followedRoom !== roomKey) {
+        if ($("room-follow").value === "fit") chart.fitRoom(primary.mapping.room);
+        else if (chart.focusedRoom) chart.focusedRoom = primary.mapping.room;
+      }
+      followedRoom = roomKey;
     }
   }
   draw(center);
@@ -192,12 +263,14 @@ function syncMap(center = false) {
 function draw(force = false) {
   if (!chart.data) return;
   const data = chart.data;
+  if (data.map_id !== selection.map || data.id !== selection.region) return;
   const visibleRooms = $("spoilers").checked ? roomLog() : null;
-  const active = playerOnChart() ? primary.mapping.layer : null;
-  const details = [$("layer").value, $("poi").checked, active, visibleRooms?.size ?? "all"].join("/");
+  const active = data.rooms[chart.focusedRoom]?.layer ?? (playerOnChart() ? primary.mapping.layer : null);
+  const details = [$("layer").value, $("poi").checked, active, visibleRooms?.size ?? "all", $("show-connections").checked].join("/");
   if (force || drawn !== details) {
-    chart.paint($("layer").value, $("poi").checked, visibleRooms, active);
+    chart.paint($("layer").value, $("poi").checked, visibleRooms, active, $("show-connections").checked, symbols.room_tags);
     drawn = details;
+    detailLayer.schedule();
   }
   const packet = lastState?.telemetry;
   const live = transport === "connected" && lastState?.connection === "live";
@@ -446,6 +519,8 @@ async function search() {
 async function boot() {
   try {
     mapList = await getJson("/api/maps");
+    symbols = await getJson("/api/map-symbols");
+    detailLayer.setSymbols(symbols);
     $("access").hidden = !token;
     options($("campaign"), mapList, (item) => item.name + (item.variant === "downpour" ? " · Downpour" : ""));
     connect();
@@ -459,10 +534,48 @@ async function boot() {
   }
 }
 $("follow").addEventListener("click", () => setFollow(!follow));
-$("locate").addEventListener("click", () => setFollow(true));
+$("locate").addEventListener("click", () => {
+  if (playerOnChart() && $("layer").value !== "all" && +$("layer").value !== primary.mapping.layer) $("layer").value = "all";
+  if (chart.focusedRoom && playerOnChart()) chart.focusedRoom = primary.mapping.room;
+  setFollow(true);
+});
+$("focus-room").addEventListener("click", () => {
+  const code = (primary?.region || lastState?.telemetry?.region)?.toUpperCase();
+  if (playerOnChart()) {
+    if ($("layer").value !== "all" && +$("layer").value !== primary.mapping.layer) $("layer").value = "all";
+    chart.fitRoom(primary.mapping.room);
+    draw(true);
+    detailLayer.schedule();
+  } else if (primary?.mapping?.room && code && lastState.map_id) {
+    loadRegion(lastState.map_id, code, false, primary.mapping.room);
+  } else if (chart.focusedRoom) chart.fitRoom(chart.focusedRoom);
+});
 $("zoom-in").addEventListener("click", () => chart.map.zoomIn(0.5));
 $("zoom-out").addEventListener("click", () => chart.map.zoomOut(0.5));
-$("fit").addEventListener("click", () => chart.fit());
+$("fit").addEventListener("click", () => {
+  chart.fit();
+  draw(true);
+  detailLayer.schedule();
+});
+function sidebar(collapsed) {
+  document.body.dataset.sidebar = collapsed ? "hidden" : "shown";
+  $("toggle-sidebar").setAttribute("aria-expanded", String(!collapsed));
+  $("toggle-sidebar").setAttribute("aria-label", collapsed ? "显示侧栏" : "折叠侧栏");
+}
+sidebar(preference("sidebarCollapsed", false));
+$("toggle-sidebar").addEventListener("click", () => {
+  const collapsed = document.body.dataset.sidebar !== "hidden";
+  sidebar(collapsed);
+  save("sidebarCollapsed", collapsed);
+});
+function immersive(enabled) {
+  document.body.dataset.immersive = String(enabled);
+  $("immersive").setAttribute("aria-pressed", String(enabled));
+  $("immersive").setAttribute("aria-label", enabled ? "退出纯地图模式" : "进入纯地图模式");
+  if (enabled) $("layer-panel").open = false;
+}
+$("immersive").addEventListener("click", () => immersive(document.body.dataset.immersive !== "true"));
+document.addEventListener("keydown", event => { if (event.key === "Escape") immersive(false); });
 $("theme").addEventListener("click", () => {
   const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   document.documentElement.dataset.theme = theme;

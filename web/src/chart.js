@@ -1,12 +1,33 @@
 const mediaMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const midpoint = (room) => [room.y + room.height / 2, room.x + room.width / 2];
-const bounds = (room) => [[room.y, room.x], [room.y + room.height, room.x + room.width]];
+export const roomBounds = (room) => [[room.y, room.x], [room.y + room.height, room.x + room.width]];
 const ink = (variable) => getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
 
+export function mapIcon(name, title, className = "", count = null) {
+  const face = document.createElement("span");
+  face.className = "symbol-face";
+  if (name) {
+    const image = document.createElement("img");
+    image.src = `/map-symbols/${name}.png?v=trim1`;
+    image.alt = "";
+    image.draggable = false;
+    face.append(image);
+  } else {
+    face.textContent = title.slice(0, 2);
+    face.classList.add("symbol-text");
+  }
+  if (count != null) {
+    const badge = document.createElement("small");
+    badge.textContent = count;
+    face.append(badge);
+  }
+  return L.divIcon({className: "map-symbol " + className, html: face, iconSize: [21, 21], iconAnchor: [10.5, 10.5]});
+}
+
 export class Chart {
-  constructor(onRoom, onDrag) {
+  constructor(onRoom, onDrag, onFocus) {
     this.map = L.map("map", {
-      crs: L.CRS.Simple, minZoom: -5, maxZoom: 4, zoomSnap: 0.25,
+      crs: L.CRS.Simple, minZoom: -5, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5,
       zoomControl: false, attributionControl: false, preferCanvas: true
     }).setView([0, 0], 0);
     this.map.on("dragstart boxzoomstart", onDrag);
@@ -22,10 +43,12 @@ export class Chart {
     this.poi = L.layerGroup().addTo(this.map);
     this.navigation = L.layerGroup().addTo(this.map);
     this.highlight = L.layerGroup().addTo(this.map);
+    this.endpoint = L.layerGroup().addTo(this.map);
+    this.endpointRenderer = L.svg();
     this.players = new Map();
     this.images = [];
     this.onRoom = onRoom;
-    this.drag = onDrag;
+    this.onFocus = onFocus;
   }
 
   clear() {
@@ -34,17 +57,25 @@ export class Chart {
     this.players.clear();
     this.images.forEach(({image, url}) => { image.remove(); URL.revokeObjectURL(url); });
     this.images = [];
-    for (const group of [this.paths, this.rooms, this.poi, this.navigation, this.highlight]) group.clearLayers();
+    for (const group of [this.paths, this.rooms, this.poi, this.navigation, this.highlight, this.endpoint]) group.clearLayers();
     this.data = null;
     this.activeRoom = null;
+    this.focusedRoom = null;
+    clearTimeout(this.clickTimer);
   }
 
-  setRegion(data, preserveZoom) {
+  setRegion(data, preserveZoom, restore) {
     const previousZoom = this.map.getZoom();
     this.clear();
     this.data = data;
-    this.fit();
-    if (preserveZoom) this.map.setZoom(Math.min(this.map.getZoom() + 1.5, previousZoom), {animate: false});
+    if (restore) {
+      this.focusedRoom = Object.hasOwn(data.rooms, restore.focus) ? restore.focus : null;
+      this.map.setView(restore.center, restore.zoom, {animate: false});
+    }
+    else {
+      this.fit();
+      if (preserveZoom) this.map.setZoom(previousZoom, {animate: false});
+    }
   }
 
   keepInView(point) {
@@ -53,11 +84,28 @@ export class Chart {
 
   fit() {
     if (!this.data) return;
+    this.focusedRoom = null;
+    this.endpoint.clearLayers();
     // The atlas margins vary. Fit the occupied area and reserve room for touch controls.
     const rooms = Object.values(this.data.rooms);
-    const box = rooms.length ? L.latLngBounds(rooms.flatMap(bounds)) : this.data.bounds;
+    const box = rooms.length ? L.latLngBounds(rooms.flatMap(roomBounds)) : this.data.bounds;
     const size = this.map.getSize();
     this.map.fitBounds(box, {paddingTopLeft: [24, 90], paddingBottomRight: [size.x < 580 ? 56 : 85, 65], animate: false});
+  }
+
+  fitRoom(id, target = null) {
+    const room = this.data?.rooms[id];
+    if (!room) return;
+    this.focusedRoom = id;
+    this.endpoint.clearLayers();
+    this.map.fitBounds(roomBounds(room), {paddingTopLeft: [26, 101], paddingBottomRight: [74, 85],
+      maxZoom: 5, animate: false});
+    if (target) {
+      this.keepInView(target);
+      L.circleMarker(target, {radius: 13, color: ink("--amber"), weight: 2, fillOpacity: .12,
+        interactive: false, renderer: this.endpointRenderer, className: "endpoint-highlight"}).addTo(this.endpoint);
+    }
+    this.map.getContainer().dataset.focusedRoom = id;
   }
 
   addImage(layer, url) {
@@ -66,7 +114,7 @@ export class Chart {
     return image;
   }
 
-  paint(layer, showPoi, visibleRooms, activeDepth) {
+  paint(layer, showPoi, visibleRooms, activeDepth, showConnections, roomSymbols) {
     if (!this.data) return;
     const {rooms, connections} = this.data;
     const accept = (room) => room && (layer === "all" || +layer === room.layer)
@@ -82,7 +130,7 @@ export class Chart {
     this.images.forEach((entry) => this.toggleImage(entry, layer, visibleRooms, activeDepth));
     const seen = new Set();
     for (const room of interactive) {
-      for (const edge of connections[room.id]) {
+      for (const edge of showConnections ? connections[room.id] : []) {
         const other = rooms[edge.target];
         if (!accept(other)) continue;
         const key = [room.id, other.id].sort().join("/");
@@ -93,15 +141,22 @@ export class Chart {
           color: ink("--muted"), opacity: 0.42, weight: 1, dashArray: "3 5", interactive: false
         }).addTo(this.paths);
       }
-      const hit = L.rectangle(bounds(room), {weight: visibleRooms ? 1 : 0, color: ink("--muted"), opacity: .55,
-        fillColor: ink("--edge"), fillOpacity: visibleRooms ? 0.8 : 0.035});
+      const hit = L.rectangle(roomBounds(room), {weight: visibleRooms ? 1 : 0, color: ink("--muted"), opacity: .55,
+        fillColor: ink("--edge"), fillOpacity: visibleRooms ? 0.42 : 0.02, bubblingMouseEvents: false});
       hit.bindTooltip(() => {
         const label = document.createElement("span");
         label.textContent = room.id;
         return label;
-      }, {sticky: true}).on("click", () => this.onRoom(room.id)).addTo(this.rooms);
+      }, {sticky: true}).on("click", () => {
+        clearTimeout(this.clickTimer);
+        this.clickTimer = setTimeout(() => this.onRoom(room.id), 270);
+      }).on("dblclick", () => {
+        clearTimeout(this.clickTimer);
+        this.onFocus(room.id);
+      }).addTo(this.rooms);
       if (showPoi && room.poi) {
-        L.marker(midpoint(room), {icon: L.divIcon({className: "map-poi " + room.poi, iconSize: [10, 10]}),
+        const entry = connections[room.id].find(edge => edge.exit)?.exit;
+        if (entry) L.marker(entry, {icon: mapIcon(roomSymbols?.[room.poi], room.poi === "shelter" ? "庇护" : "业力", "symbol-poi"),
           title: room.id, alt: room.id, zIndexOffset: 20}).on("click", () => this.onRoom(room.id)).addTo(this.poi);
       }
     }
@@ -119,7 +174,7 @@ export class Chart {
     this.activeRoom = id;
     this.highlight.clearLayers();
     if (!this.painted?.has(id)) return;
-    L.rectangle(bounds(this.data.rooms[id]), {color: ink("--green"), weight: 1.5, fillOpacity: 0.09,
+    L.rectangle(roomBounds(this.data.rooms[id]), {color: ink("--green"), weight: 1.5, fillOpacity: 0.09,
       interactive: false, dashArray: "4 3"}).addTo(this.highlight);
   }
 
@@ -129,7 +184,7 @@ export class Chart {
     const {rooms, connections} = this.data;
     route.rooms.forEach((id, i) => {
       if (!this.painted.has(id)) return;
-      L.rectangle(bounds(rooms[id]), {color: ink("--amber"), weight: 1.5, fillOpacity: 0.11, interactive: false})
+      L.rectangle(roomBounds(rooms[id]), {color: ink("--amber"), weight: 1.5, fillOpacity: 0.11, interactive: false})
         .addTo(this.navigation);
       const next = route.rooms[i + 1];
       if (!this.painted.has(next)) return;

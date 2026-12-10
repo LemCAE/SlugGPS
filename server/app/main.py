@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 from tools.discovery import locate_game
+from .details import InstalledDetails, SAFE_SYMBOL
 from .live import Receiver, Sessions
 from .maps import InstalledMapProvider, find_region_route, map_choice
 
@@ -57,6 +58,7 @@ def equal_token(expected, supplied):
 
 def create_app(provider, settings=Settings()):
     sessions = Sessions(settings.stale, settings.disconnect)
+    details = InstalledDetails(provider)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -157,6 +159,48 @@ def create_app(provider, settings=Settings()):
     @app.get("/api/maps/{map_id}/regions/{code}")
     def region(map_id: str, code: str):
         return get_region(map_id, code)
+
+    @app.get("/api/maps/{map_id}/regions/{code}/details")
+    def room_details(map_id: str, code: str, rooms: str, view: str = "detail"):
+        code = code.upper()
+        region = get_region(map_id, code)
+        names = list(dict.fromkeys(part.strip().upper() for part in rooms.split(",") if part.strip()))
+        if view not in {"browse", "detail"} or not names or len(names) > 20 or len(rooms) > 1500:
+            raise HTTPException(400, "invalid_room_detail_selection")
+        result = {}
+        for name in names:
+            if name not in region["rooms"]:
+                continue
+            value = details.room_detail(map_id, code, name)
+            if view == "browse" and value["available"]:
+                value = {"available": True, "tags": value["tags"], "anchor": value["anchor"],
+                         "markers": [{key: marker[key] for key in ("id", "kind", "tile", "point", "target")}
+                                     for marker in value["markers"]
+                                     if marker["kind"] in {"exit", "gate_crossing", "sealed"}],
+                         "objects": [obj for obj in value["objects"] if obj["group"] in {"toll", "merchant"}]}
+            result[name] = value
+        payload = {"region": code, "map_id": map_id, "view": view, "rooms": result}
+        if view == "detail":
+            _, _, spawns = details.world(map_id, code)
+            payload["offscreen"] = [{"den": index, "entries": entries}
+                                     for index, entries in spawns.get("OFFSCREEN", {}).items()]
+        return payload
+
+    @app.get("/api/map-symbols")
+    def symbol_catalog():
+        catalog = details.symbols()
+        return {key: value for key, value in catalog.items() if key not in {"files", "source_metadata_sha256"}}
+
+    @app.get("/map-symbols/{name}.png")
+    def map_symbol(name: str):
+        if not SAFE_SYMBOL.fullmatch(name) or name not in details.symbols().get("files", {}):
+            raise HTTPException(404, "unknown_map_symbol")
+        path = details.symbol_root / f"{name}.png"
+        if not path.is_file():
+            raise HTTPException(404, "unknown_map_symbol")
+        display = details.symbol_root / "display" / path.name
+        return FileResponse(display if display.is_file() else path, media_type="image/png",
+                            headers={"Cache-Control": "public, max-age=3600"})
 
     @app.get("/api/maps/{map_id}/regions/{code}/layers/{layer}.png")
     def layer_image(map_id: str, code: str, layer: int):

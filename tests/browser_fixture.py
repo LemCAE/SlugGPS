@@ -17,6 +17,8 @@ from tools.simulator import snapshot
 POSITIONS = {
     "initial": ("SU", "SU_A22", "playing"),
     "room": ("SU", "SU_A23", "playing"),
+    "detail": ("SU", "SU_A20", "playing"),
+    "detail-neighbor": ("SU", "SU_A35", "playing"),
     "region": ("HI", "HI_B04", "playing"),
     "pause": ("HI", "HI_B04", "paused"),
     "shortcut": ("HI", "HI_B04", "shortcut"),

@@ -1,0 +1,280 @@
+"""Room detail adapter for the same installed assets used by the region atlas."""
+from collections import defaultdict
+from functools import lru_cache
+import json
+import math
+import re
+
+from tools.discovery import ASSETS
+from .maps import LEGACY_CAMPAIGNS, campaign_lines, parse_world, position, read
+from .room_geometry import load_room
+
+SAFE_SYMBOL = re.compile(r"[A-Za-z0-9_-]{1,80}")
+GATE = re.compile(r"GATE_([A-Z0-9]+)_([A-Z0-9]+)")
+SPAWN_PARTS = re.compile(r"-(?![^{}]*\})")
+SPAWN_LIST = re.compile(r",(?![^{}]*\})")
+FOOD = set("DandelionPeach GooieDuck LillyPuck GlowWeed DangleFruit KarmaFlower Mushroom SlimeMold "
+           "SeedCob WaterNut NeedleEgg JellyFish BigJellyFish VultureGrub Hazer DeadHazer "
+           "DeadVultureGrub FireEgg EggBugEgg FlyLure".split())
+ITEMS = set("BubbleGrass SporePlant FirecrackerPlant FlareBomb Lantern SingularityBomb Spear Rock "
+            "ExplosiveSpear ElectricSpear ScavengerBomb Grenade NeedleEgg FireEgg JellyFish "
+            "GrappleWorm PuffBall LillyPuck SpearMasterPearl EnergyCell RarefactionCell".split())
+TOKENS = {"BlueToken", "GreenToken", "RedToken", "WhiteToken", "GoldToken", "DevToken", "CollectToken", "UnlockToken"}
+UNFILTERED = {"CustomDecal", "SuperSlope", "CurvedSlope", "LocalTerrain", "TerrainHandle"}
+SPECIES = {
+    "lizard": set("green pink blue white black yellow cyan red salamander eel caramel strawberry "
+                  "train zoop spitlizard strawberrylizard eellizard trainlizard".split()),
+    "insect": set("centipede smallcentipede redcentipede centiwing dropbug eggbug firebug bigspider "
+                  "spitterspider smallspider spider mother spider bigneedleworm smallneedleworm lanternmouse "
+                  "yeek stowaway".split()),
+    "flying": set("vulture kingvulture mirosvulture cicadaa cicadab fly batfly needleworm inspector".split()),
+    "aquatic": set("leech sealeech jungleleech snail jetfish leviathan bigjellyfish aquapede "
+                   "garbageworm waterglowworm".split()),
+    "scavenger": set("scavenger elitescavenger scavengerelite scavengerking kingscavenger".split()),
+}
+
+
+def group_species(creature):
+    key = re.sub(r"[^a-z0-9]", "", creature.lower())
+    if key.endswith("lizard"):
+        return "lizard"
+    if "centipede" in key or "spider" in key:
+        return "insect"
+    for group, names in SPECIES.items():
+        if key in names:
+            return group
+    return "other"
+
+
+def split_spawn(text):
+    species, *options = [part.strip() for part in SPAWN_PARTS.split(text.strip())]
+    attrs = next((option[1:-1] for option in options if option.startswith("{") and option.endswith("}")), "")
+    number = next((option for option in reversed(options) if re.fullmatch(r"\d+(?:\.\d+)?", option)), None)
+    return species, attrs, number
+
+
+def conditions(attrs):
+    keys = re.split(r"[,;\s]+", attrs.lower())
+    return {"night": "night" in keys, "precycle": any(key in ("precycle", "pre_cycle") for key in keys),
+            "attributes": attrs or None}
+
+
+@lru_cache(maxsize=24)
+def world_details(path, campaign):
+    section = ""
+    tags, spawns = {}, defaultdict(lambda: defaultdict(list))
+    for line in campaign_lines(read(path).splitlines(), campaign):
+        if line in ("ROOMS", "CREATURES", "CONDITIONAL LINKS"):
+            section = line
+            continue
+        if line.startswith("END "):
+            section = ""
+            continue
+        fields = [part.strip() for part in re.split(r"\s+:\s+", line)]
+        if section == "ROOMS" and len(fields) > 2:
+            tags[fields[0].upper()] = [tag for field in fields[2:] for tag in re.split(r"\s*,\s*", field) if tag]
+        if section != "CREATURES" or len(fields) < 2:
+            continue
+        if fields[0] == "LINEAGE" and len(fields) >= 4 and fields[2].isdigit():
+            entries = []
+            for step in SPAWN_LIST.split(fields[3]):
+                creature, attrs, chance = split_spawn(step)
+                if creature:
+                    entries.append({"creature": creature, "group": group_species(creature),
+                                    "chance": float(chance) if chance is not None else 0,
+                                    **conditions(attrs)})
+            if entries:
+                spawns[fields[1].upper()][int(fields[2])].append({
+                    "lineage": entries, "creature": entries[0]["creature"], "count": 1, "night": len(fields) > 4,
+                })
+        elif fields[0] != "LINEAGE":
+            for entry in SPAWN_LIST.split(fields[1]):
+                idx, split, rest = entry.strip().partition("-")
+                if not split or not idx.isdigit():
+                    continue
+                creature, attrs, count = split_spawn(rest)
+                if creature:
+                    spawns[fields[0].upper()][int(idx)].append({
+                        "creature": creature, "group": group_species(creature),
+                        "count": int(count) if count is not None and count.isdigit() else 1, **conditions(attrs),
+                    })
+    return tags, spawns
+
+
+def chart_tile(room, tile):
+    return position(room, tile[0] * 20 + 10, tile[1] * 20 + 10)
+
+
+def object_group(kind, tags, symbols):
+    if kind in FOOD:
+        return "food"
+    if "Pearl" in kind:
+        return "pearl"
+    if kind in TOKENS:
+        return "unlock"
+    if kind == "ScavengerOutpost":
+        return "toll"
+    if kind == "ScavengerTreasury" and "SCAVTRADER" in tags:
+        return "merchant"
+    if kind in ITEMS or kind in symbols.get("objects", {}):
+        return "items"
+    if SAFE_SYMBOL.fullmatch(kind) and not kind.endswith("Filter"):
+        return "other"
+    return None
+
+
+def placed_rows(lines):
+    split = re.compile(r",\s*(?=[^,\s>]+><)")
+    for line in lines:
+        if not line.startswith("PlacedObjects:"):
+            continue
+        for entry in split.split(line.partition(":")[2].strip()):
+            fields = entry.strip().removesuffix(",").split("><")
+            if len(fields) < 3:
+                continue
+            try:
+                x, y = map(float, fields[1:3])
+            except ValueError:
+                continue
+            yield fields[0], x, y, fields[3] if len(fields) > 3 else ""
+
+
+def campaign_filters(rows, campaign):
+    for kind, x, y, data in rows:
+        fields = data.split("~")
+        if kind != "Filter" or len(fields) < 5:
+            continue
+        selector = fields[4].lower()
+        if selector.isdigit():
+            allowed = {name for index, name in LEGACY_CAMPAIGNS.items()
+                       if int(index) < len(selector) and selector[int(index)] == "1"}
+            excluded = campaign not in allowed
+        else:
+            excluded = campaign in selector.split("|")
+        if excluded:
+            try:
+                yield x, y, math.hypot(*map(float, fields[:2]))
+            except ValueError:
+                continue
+
+
+def read_objects(settings, room, tags, symbols, campaign):
+    if not settings:
+        return []
+    rows = list(placed_rows(read(settings).splitlines()))
+    filters = list(campaign_filters(rows, campaign))
+    found = []
+    for kind, x, y, data in rows:
+        group = object_group(kind, tags, symbols)
+        if not group or not (0 <= x <= room["width"] * 20 and 0 <= y <= room["height"] * 20):
+            continue
+        if kind not in UNFILTERED and any(math.hypot(x - cx, y - cy) < radius for cx, cy, radius in filters):
+            continue
+        sprite = next((symbols[key][kind] for key in ("objects", "mechanical", "decorative")
+                       if kind in symbols.get(key, {})), None)
+        found.append({"kind": kind, "group": group, "point": position(room, x, y), "sprite": sprite,
+                      "condition": data[:100] if group in ("pearl", "unlock") else None})
+    return found
+
+
+class InstalledDetails:
+    def __init__(self, provider):
+        self.maps = provider
+        self.symbol_root = provider.cache.parent / "map-symbols"
+
+    @lru_cache(maxsize=1)
+    def symbols(self):
+        manifest = self.symbol_root / "manifest.json"
+        if not manifest.is_file():
+            return {}
+        return json.loads(read(manifest))
+
+    def room_path(self, map_id, room, suffixes):
+        if not self.maps.game:
+            return None
+        assets = self.maps.game / ASSETS
+        roots = (assets / "mergedmods", assets / "mods/moreslugcats", assets) if map_id.startswith("downpour-") else (assets,)
+        key = room.lower()
+        folders = [f"world/{key.split('_')[0]}-rooms", "world/gates", "world/gates/gate_shelters",
+                   "world/gate shelters", "levels"]
+        # Campaign-specific settings take priority over unqualified settings across all sources.
+        return next((path for suffix in suffixes for folder in folders for root in roots
+                     if (path := root / folder / f"{key}{suffix}.txt").is_file()), None)
+
+    @lru_cache(maxsize=24)
+    def world(self, map_id, code):
+        world = self.maps.files(map_id, code)[3]
+        campaign = map_id.split("-")[-1]
+        tags, spawns = world_details(world, campaign)
+        return parse_world(world, campaign), tags, spawns
+
+    def destination(self, dataset, links, room, kind, index, endpoint):
+        if kind == "normal":
+            return {"room": room["id"], "region": dataset["id"], "point": chart_tile(room, endpoint),
+                    "tile": endpoint}, kind
+        if kind != "exit" or index is None:
+            return None, kind
+        name, code, map_id = room["id"], dataset["id"], dataset["map_id"]
+        fields = links.get(name, ([], None))[0]
+        target = fields[index] if index < len(fields) else None
+        if target in dataset["rooms"]:
+            reverse = next((edge["exit"] for edge in dataset["connections"][target] if edge["target"] == name), None)
+            paired_room = dataset["rooms"][target]
+            tile = (round(reverse[1] - paired_room["x"] - .5), round(reverse[0] - paired_room["y"] - .5)) if reverse else None
+            return {"room": target, "region": code, "point": reverse, "tile": tile}, kind
+        gate = GATE.fullmatch(name)
+        if gate and code in gate.groups():
+            other = gate[2] if gate[1] == code else gate[1]
+            region = self.maps.region(map_id, other)
+            if region and name in region["rooms"]:
+                remote_fields = self.world(map_id, other)[0].get(name, ([], None))[0]
+                if index < len(remote_fields) and remote_fields[index] in region["rooms"]:
+                    return {"room": name, "region": other, "point": chart_tile(region["rooms"][name], endpoint),
+                            "tile": endpoint, "next_room": remote_fields[index]}, "gate_crossing"
+        return None, "sealed" if target == "DISCONNECTED" else "exit"
+
+    @lru_cache(maxsize=128)
+    def room_detail(self, map_id, code, name):
+        region = self.maps.region(map_id, code)
+        room = region["rooms"][name]
+        links, world_tags, spawns = self.world(map_id, code)
+        tags = world_tags.get(name, [])
+        path = self.room_path(map_id, name, ("",))
+        if not path:
+            return {"available": False, "reason": "missing_room_file", "tags": tags}
+        try:
+            width, height, nodes, entrances, specials, geometry = load_room(path)
+        except (OSError, ValueError):
+            return {"available": False, "reason": "invalid_room_file", "tags": tags}
+        if (width, height) != (room["width"], room["height"]):
+            return {"available": False, "reason": "atlas_size_mismatch", "tags": tags}
+        campaign = map_id.split("-")[-1]
+        properties = self.room_path(map_id, name, (f"_settings-{campaign}", "_settings"))
+        markers, den_entrances = [], {}
+        for kind, first, end, trace, node in entrances:
+            target, rendered_kind = self.destination(region, links, room, kind, node, first if kind == "exit" else end)
+            if kind == "den" and node is not None:
+                den_entrances[node] = chart_tile(room, first)
+            markers.append({
+                "id": f"{first[0]}:{first[1]}", "kind": rendered_kind, "tile": first, "point": chart_tile(room, first),
+                "end": chart_tile(room, end), "target": target, "path": [chart_tile(room, point) for point in trace],
+            })
+        for kind, tile in specials:
+            markers.append({"id": f"{tile[0]}:{tile[1]}/{kind}", "kind": kind,
+                            "tile": tile, "point": chart_tile(room, tile)})
+        anchor = chart_tile(room, nodes[0]) if nodes else None
+        entrance = next((marker["point"] for marker in markers if marker["kind"] == "exit"), None)
+        if room["poi"] and entrance:
+            anchor = entrance
+        objects = read_objects(properties, room, tags, self.symbols(), campaign)
+        for tag, group in (("SCAVTRADER", "merchant"), ("SCAVOUTPOST", "toll")):
+            if entrance and tag in tags and not any(obj["group"] == group for obj in objects):
+                objects.append({"kind": tag, "group": group, "point": entrance,
+                                "sprite": None, "placement": "entrance"})
+        return {"available": True, "tags": tags, "geometry": geometry, "markers": markers,
+                "anchor": anchor, "objects": objects,
+                "spawns": [{"den": index, "tile": nodes[index], "point": chart_tile(room, nodes[index]),
+                            "entrance": den_entrances.get(index), "entries": entries}
+                           for index, entries in spawns.get(name, {}).items() if index < len(nodes)],
+                "unmapped_spawns": [{"den": index, "entries": entries}
+                                    for index, entries in spawns.get(name, {}).items() if index >= len(nodes)]}

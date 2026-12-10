@@ -27,6 +27,7 @@ REGION_LABELS = {
 }
 ROOM = re.compile(r"^[A-Za-z0-9_ -]+$")
 CAMPAIGN_FILTER = re.compile(r"^\(([^)]+)\)\s*(.*)$")
+LEGACY_CAMPAIGNS = {"0": "white", "1": "yellow", "2": "red", "3": "night"}
 
 
 def read(path):
@@ -42,15 +43,20 @@ def map_choice(campaign, variant=None):
     return campaign if campaign in BASE else None
 
 
+def campaign_matches(selector, campaign):
+    names = selector.lower().strip()
+    excludes = names.startswith(("x-", "!"))
+    names = names.removeprefix("x-").removeprefix("!")
+    included = campaign in (LEGACY_CAMPAIGNS.get(name, name) for name in re.split(r"\s*,\s*", names))
+    return included != excludes
+
+
 def campaign_lines(lines, campaign):
     for line in lines:
         line = line.split("//", 1)[0].strip()
         match = CAMPAIGN_FILTER.match(line)
         if match:
-            names = match[1].lower()
-            excludes = names.startswith("!")
-            included = campaign in re.split(r"\s*,\s*", names.removeprefix("!"))
-            if included == excludes:
+            if not campaign_matches(match[1], campaign):
                 continue
             line = match[2]
         if line:
@@ -78,9 +84,7 @@ def parse_world(path, campaign):
                 links, "shelter" if "SHELTER" in tags else "gate" if "GATE" in tags else None
             )
         if section == "CONDITIONAL LINKS" and len(parts) >= 3:
-            selector = parts[0].lower()
-            matches = campaign in re.split(r"\s*,\s*", selector.lstrip("!"))
-            enabled = (not matches) if selector.startswith("!") else matches
+            enabled = campaign_matches(parts[0], campaign)
             action = parts[1].upper()
             if action == "EXCLUSIVEROOM":
                 room = parts[2].upper()

@@ -1,4 +1,4 @@
-param([switch]$Development)
+param([switch]$Development, [switch]$MapSymbols)
 . "$PSScriptRoot/common.ps1"
 
 if (!(Test-Path -LiteralPath '.venv/Scripts/python.exe')) {
@@ -18,5 +18,9 @@ if (!(Test-Path -LiteralPath 'runtime/config.json')) {
   "access_token": null
 }
 '@ | Set-Content -LiteralPath 'runtime/config.json' -Encoding Ascii
+}
+if ($MapSymbols) {
+    & (Get-SlugPython) -m tools.import_map_symbols
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 Write-Host 'Setup complete. Run start_demo.cmd or start.cmd.'

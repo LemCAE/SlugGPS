@@ -21,7 +21,7 @@
     </div>
   </header>
   <main>
-    <aside class="sidebar" aria-label="游戏状态与地图选择">
+    <aside id="sidebar" class="sidebar" aria-label="游戏状态与地图选择">
       <section class="live">
         <div class="section-head"><h2>当前位置</h2><span id="precision" class="precision">等待数据</span></div>
         <div class="position-room"><span class="crosshair" aria-hidden="true">⊙</span><strong id="room">—</strong></div>
@@ -62,30 +62,68 @@
       <div id="map"></div>
       <div class="place" aria-live="polite">
         <div class="place-name"><span id="region-code">—</span><h1 id="region-name">地图</h1></div>
-        <p id="region-en"></p>
+        <p><span id="region-en"></span><span id="detail-indicator"></span></p>
       </div>
       <div class="map-controls" aria-label="地图工具">
         <div class="control-stack">
           <button id="follow" aria-pressed="true" title="开启或暂停自动跟随"><span aria-hidden="true">⌁</span>跟随</button>
           <button id="locate" title="回到玩家位置"><span aria-hidden="true">⊙</span>定位</button>
+          <button id="focus-room" title="聚焦当前房间" aria-label="聚焦当前房间"><span aria-hidden="true">▣</span>房间</button>
         </div>
         <div class="control-stack">
           <button id="zoom-in" aria-label="放大">+</button>
           <button id="zoom-out" aria-label="缩小">−</button>
-          <button id="fit" title="显示整张区域地图" aria-label="显示整张区域地图">⤢</button>
+          <button id="fit" title="返回区域总览" aria-label="返回区域总览">⤢</button>
         </div>
         <div class="control-stack">
           <button id="theme" title="切换浅色或深色主题" aria-label="切换主题">◐</button>
           <button id="full" title="切换全屏" aria-label="切换全屏">⛶</button>
         </div>
+        <div class="control-stack map-layout-stack">
+          <button id="toggle-sidebar" title="折叠或显示侧栏" aria-label="折叠侧栏" aria-controls="sidebar" aria-expanded="true">◧</button>
+          <button id="immersive" title="切换纯地图模式" aria-label="切换纯地图模式" aria-pressed="false">⌗</button>
+        </div>
       </div>
       <div id="map-message" class="map-message" role="status" hidden></div>
       <div class="map-footer">
-        <div class="legend" aria-label="地图图例"><span><i class="dot"></i>玩家</span><span><i class="poi-shape shelter-shape"></i>庇护所</span><span><i class="poi-shape gate-shape"></i>业力门</span></div>
+        <div class="legend" aria-label="地图图例">
+          <span><i class="dot"></i>玩家</span><span data-symbol="shelter">庇护所</span><span data-symbol="gate">业力门</span>
+          <span id="legend-detail" hidden><span data-symbol="RoomExit">房间出口</span><span data-symbol="Normal">快捷管道</span><span data-symbol="CreatureHole">生物巢穴</span></span>
+        </div>
         <div class="layer-control">
-          <label class="poi-control"><input id="poi" type="checkbox" checked> 地图标记</label>
           <label class="sr-only" for="layer">地图层级</label>
           <select id="layer"><option value="all">全部层级</option><option value="0">层级 1</option><option value="1">层级 2</option><option value="2">层级 3</option></select>
+          <details id="layer-panel">
+            <summary>图层</summary>
+            <div class="layer-panel-card">
+              <label class="layer-field">细节密度<select id="detail-level"><option value="auto">随缩放自动调整</option><option value="overview">区域总览</option><option value="browse">房间浏览</option><option value="detail">房间细节</option></select></label>
+              <label class="layer-field">跟随换房<select id="room-follow"><option value="pan">平移并保持缩放</option><option value="fit">适配新房间尺寸</option></select></label>
+              <div class="layer-grid">
+                <label><input id="poi" type="checkbox" checked> 庇护所与业力门</label>
+                <label><input id="show-tags" type="checkbox" checked> 房间标签</label>
+                <label><input id="show-geometry" type="checkbox" checked> 内部地形</label>
+                <label><input id="show-exits" type="checkbox" checked> 房间出口</label>
+                <label><input id="show-connections" type="checkbox" checked> 管道连线</label>
+                <label><input id="show-pipes" type="checkbox" checked> 内部管道</label>
+                <label><input id="show-dens" type="checkbox" checked> 生物巢穴</label>
+                <label><input id="show-creatures" type="checkbox" checked> 静态生物生成</label>
+              </div>
+              <label class="layer-field">生物类别<select id="creature-group"><option value="all">全部</option><option value="lizard">蜥蜴</option><option value="insect">虫类与蛛类</option><option value="flying">飞行生物</option><option value="aquatic">水生生物</option><option value="scavenger">拾荒者</option><option value="other">其他</option></select></label>
+              <div class="layer-grid layer-items">
+                <label><input id="show-food" type="checkbox" checked> 食物与植物</label>
+                <label><input id="show-items" type="checkbox"> 其他可用物品</label>
+                <label><input id="show-pearl" type="checkbox"> 珍珠</label>
+                <label><input id="show-unlock" type="checkbox"> 解锁物</label>
+                <label><input id="show-other" type="checkbox"> 机关与布置</label>
+                <label><input id="show-hide-reveals" type="checkbox"> 隐藏收集物剧透</label>
+              </div>
+              <p>生物图层显示剧情的静态生成配置。</p>
+              <details id="spawn-unplaced" hidden>
+                <summary>无地图坐标的生成配置</summary>
+                <ul id="spawn-unplaced-list"></ul>
+              </details>
+            </div>
+          </details>
         </div>
       </div>
     </section>
