@@ -18,3 +18,11 @@
 原版站点的瓦片与 GeoJSON 在 [rain-world-map/vanilla](https://github.com/rain-world-map/vanilla/tree/6bf584f4452e3a630e3fb8156055630d8c19af39) 和 [rain-world-map/msc](https://github.com/rain-world-map/msc/tree/2c54f21e98deca6e80767c83317ba101432daad8)，按 `{campaign}/{region}/region.json` 组织，同目录下为 `{z}/{x}_{y}.png`。扩展前端与中文地图还引用 [NobleCat57 的 vanilla-1.9.07b](https://github.com/NobleCat57/vanilla-1.9.07b) 与 [msc-1.9.07b](https://github.com/NobleCat57/msc-1.9.07b)。公开前端的代码许可不延伸为游戏美术的再分发授权。
 
 实际运行数据来自 Steam app 312520 的 `RainWorld_Data/StreamingAssets`。原版 `world` 目录含 12 张区域 atlas（约 0.53 MiB），Downpour 的 `mods/moreslugcats/world` 含 34 张（约 2.19 MiB，包含剧情变体）。解析同名 `map_image_*.txt`、`map_*.txt` 与 `world_*.txt`。Downpour 优先使用同一目录中的匹配 atlas 与元数据，房间的世界连接优先取本地 `mergedmods`。本机仅安装了 Watcher 的 Remix 占位目录，Steam 清单未列出 Watcher depot。
+
+## 房间细节对照
+
+扩展地图现网的 `map.html` 和 `global.js` 将瓦片、`geo_features`、`tilenode_features`、`creatures_features`、`placedobject_features`、`roomtag_features` 分开加载。原版交互地图另用 `spawn_features`。SlugGPS 复用扩展站点的符号映射和原图标，并直接读取本机房间的地形、管道路径、世界生成配置和设置文件。
+
+图标导入读取扩展 Downpour 站点部署的名称映射和 PNG 文件。其中两个可选源文件未返回图像，即 `Dead_Seed_Cob_icon` 和 `Slugcat_icon`。已有符号保存在忽略的运行缓存。许可证声明见 [第三方声明](../THIRD_PARTY_NOTICES.md)，实际资源由 [扩展 Downpour 站点](https://rain-world-downpour-map.github.io/) 提供。
+
+对照从该站点实际引用的三个数据文件读取，记录了每个文件的 SHA-256，并用出口及地形格重新对齐。选择原版剧情时按原版世界文件显示现行配置，因此某些巢穴与 Downpour 网图不同。[求生者 SU 数据](https://raw.githubusercontent.com/NobleCat57/vanilla-1.9.07b/v1.9.07b/white/su/region.json) · [求生者 HI 数据](https://raw.githubusercontent.com/NobleCat57/vanilla-1.9.07b/v1.9.07b/white/hi/region.json) · [僧侣 SU 数据](https://raw.githubusercontent.com/NobleCat57/vanilla-1.9.07b/v1.9.07b/yellow/su/region.json) · [本机对照结果](../runtime/evidence/phase2-upstream.json)

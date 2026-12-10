@@ -1,5 +1,21 @@
 # SlugGPS 0.1.0 交接
 
+## 第二阶段地图增强
+
+[SU 区域总览](../runtime/evidence/phase2-su-overview.png) · [SU_A20 房间细节](../runtime/evidence/phase2-su-room.png) · [SU_A20 生物生成](../runtime/evidence/phase2-su-spawns.png) · [HI 房间交叉检查](../runtime/evidence/phase2-hi-room.png)
+
+本次保留原有分层 atlas 和遥测链路，放大后按视口读取本机原始房间数据。地形以矢量显示。管道、出口、巢穴和放置物都由游戏局部位置转换到已有地图坐标。实时定位、跟随和导航继续使用上一阶段的协议与服务。
+
+- 原厂风格的符号保存在本机缓存，运行时同源加载。首次准备可执行 `python -m tools.import_map_symbols`。其中两枚可选图标的上游地址未返回图像，相关名称仍可用文字查看。
+- Downpour 求生者 SU、求生者 HI、僧侣 SU 分别对照了 38、29、33 个有位置的生成节点，当前本机配置和位置全部相符。另核实 SU_A22、HI_B04 的 7 个出口。关闭 Downpour 时使用本机原版配置，差异逐条列在 [对照记录](../runtime/evidence/phase2-upstream.json)。
+- 对当前安装的全部剧情地图核对了 19,281 条房间记录，其中 19,273 条与原始房间尺寸一致。原版 SU_B06 和 HI_C04 在四个剧情中与区域 atlas 尺寸不一致，保留区域地图并标记细节缺失。Downpour 地图中这两间房的尺寸一致。[本机覆盖检查](../runtime/evidence/phase2-native-coverage.json)
+- 生物图层显示静态剧情配置。日夜和重生成活状态由游戏决定。物品图层读取房间设置，解析可确认的剧情过滤，特殊运行时触发与战利品状态需在游戏内查看。
+- Python 回归 24 项通过。批量请求 10 间 SU 房间，浏览数据约 4.2 KB、完整细节约 68.6 KB。热缓存下在本机分别测得约 15.7 ms 与 15.4 ms 的请求中位时间。[Python 日志](../runtime/evidence/phase2-tests.txt) · [性能样本](../runtime/evidence/phase2-detail-performance.json)
+- Edge 通过 6 组阶段二浏览器用例、7 组原有回归，另外验证了触屏双击聚焦。1280 × 800 横屏用例包含双指缩放、管道跳转、剧情切换、缩放保持和新的图层开关。阶段二用例未观察到页面错误或外部请求。[浏览器验收](../runtime/evidence/phase2-browser.json)
+- 真实游戏加载、Rain Meadow 联机和物理平板网络仍按 [验收清单](ACCEPTANCE.md) 中的人工步骤验证。
+
+## 首次交付
+
 项目位于 `D:\Project\SlugGPS`。双击 [start_demo.cmd](../start_demo.cmd)，再打开 [本机地图](http://127.0.0.1:8765/) 即可查看演示。正式模式双击 [start.cmd](../start.cmd)。平板模式双击 [start_lan.cmd](../start_lan.cmd)，在同一网络上打开终端打印的地址。
 
 ## 功能与验收
