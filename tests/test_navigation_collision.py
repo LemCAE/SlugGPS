@@ -8,7 +8,7 @@ from navigation_builder.motion import motion_library
 
 
 def from_rows(*rows):
-    legend = {".": "0", "#": "1", "=": "3", "s": "2", "!": "1,11"}
+    legend = {".": "0", "#": "1", "=": "3", "s": "2", "!": "1,11", "O": "4,3", ":": "1,3", "E": "1,3,4"}
     width = len(rows[0])
     cells = "|".join(legend[row[x]] for x in range(width) for row in rows)
     terrain, _ = decode_geometry(["test", f"{width}*{len(rows)}|-1|0", *([""] * 9), cells])

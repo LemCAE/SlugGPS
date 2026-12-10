@@ -95,9 +95,9 @@ def floor_events(a, b, radius, previous_lowest_center):
 
 @dataclass(frozen=True)
 class Sweep:
-    strict: frozenset
-    contact: frozenset
-    floors: frozenset
+    strict: tuple
+    contact: tuple
+    floors: tuple
     segments: tuple
 
 
@@ -108,7 +108,7 @@ def make_sweep(segments):
             (strict if penetrating else contact).add((x, y))
         if floor_ref is not None:
             floors.update(floor_events(a, b, radius, floor_ref))
-    return Sweep(frozenset(strict), frozenset(contact - strict), frozenset(floors), tuple(segments))
+    return Sweep(tuple(sorted(strict)), tuple(sorted(contact - strict)), tuple(sorted(floors)), tuple(segments))
 
 
 @dataclass(frozen=True)
@@ -148,10 +148,12 @@ def check_sweep(geometry, origin, sweep, water=-1):
         raw = geometry.raw(sx + x, sy + y)
         if raw and raw[0] == FLOOR:
             return Check("one_way_interception")
-    for x, y in sweep.strict | sweep.contact:
-        for dy in (0, 1, 2):
-            if geometry.at(sx + x, sy + y - dy) & Feature.HAZARD:
-                hazards.add((sx + x, sy + y - dy))
+    if geometry.hazard_cells:
+        for x, y in (*sweep.strict, *sweep.contact):
+            for dy in (0, 1, 2):
+                cell = sx + x, sy + y - dy
+                if cell in geometry.hazard_cells:
+                    hazards.add(cell)
     return Check(hazards=frozenset(hazards))
 
 

@@ -4,6 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import IntFlag
 from html import escape
+from functools import cached_property
 
 from server.app.room_geometry import AIR, ENTRANCE, FLOOR, SLOPE, SOLID
 
@@ -54,6 +55,10 @@ class Geometry:
     @property
     def width(self):
         return self.terrain["width"]
+
+    @cached_property
+    def hazard_cells(self):
+        return frozenset(self.points(Feature.HAZARD))
 
     @property
     def height(self):
