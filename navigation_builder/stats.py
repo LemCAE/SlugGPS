@@ -12,8 +12,9 @@ LIMITATIONS = [
     "Only the existing campaign filter interpretation is applied.",
     "World spawn lines are kept alongside the existing static spawn interpretation. "
     "Runtime respawns and special scripted spawns are unresolved.",
-    "Directed exit combinations count potential ordered entrance pairs, including sealed exits and pairs in "
-    "separate spaces. They are input counts for later analysis.",
+    "directed_exit_pairs counts ordered pairs of raw exit-type mouths, including sealed exits. "
+    "shortcut_entrance_count_distribution includes every raw shortcut mouth. For instance-level player "
+    "endpoints and their ordered pair counts, run navigation_builder portals.",
 ]
 
 

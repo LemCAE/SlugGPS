@@ -53,7 +53,7 @@ python -S -m navigation_builder stats runtime/navigation-builder/full
 
 `export` 按 `--game`、`SLUGGPS_GAME`、Steam 自动发现的顺序确定安装目录。默认全量输出到 `runtime/navigation-builder/full`，包含 `report.json`。`--room` 可重复指定，在所有版别和剧情中筛选同名房。可以把整个数据集目录移到另一台机器，继续用 `check`、`stats` 和 `show`。默认 `runtime/` 已加入 Git 忽略规则。用自定义输出路径时，把包含游戏数据的输出保留在 `runtime/` 或仓库外。重复导出同一批输入的内容哈希一致。复用输出目录时，清单引用当前数据，旧的未引用地形文件可能仍在目录中。统计体积只包含清单及其引用文件。
 
-`show` 的默认格式是 JSON，同时输出实例、地形、房间文件元数据和放置设置。ASCII 适合快速检查，`#` 为实体墙、`=` 为单向地板、`|` 与 `-` 为杆、`O` 为管口、`:` 为管道、`!` 为舌草。每个格只显示一个符号，完整 flags 见 JSON。SVG 复用生产地图的地形渲染函数，叠加管道和特殊格。
+`show` 的默认格式是 JSON，同时输出实例、地形、房间文件元数据和放置设置。ASCII 适合快速检查，`#` 为实体墙、`=` 为单向地板、`|` 与 `-` 为杆、`:` 为管道、`!` 为舌草。`@` 表示剧情连接的玩家端点，`o` 表示房内快捷管道口，`c` 表示巢穴或 NPC 通行口，`x` 表示断开的出口槽位，`?` 表示无法分类的口或未知格码。每个格只显示一个符号，原始编码见 JSON。SVG 使用绿、蓝、紫、灰、橙对应这五类，悬停管口可查类型和目标。
 
 ## 数据约定
 
@@ -77,7 +77,7 @@ assert 11 in grid[12, 1].flags
 
 新增测试房间时，编辑 [rooms.json](../tests/fixtures/navigation/rooms.json)。给图例增加字符到原生格编码的映射，在 `rooms` 里加入命名矩形，按从顶到底的顺序写等长行。可选 `water_level_tile`，默认 `-1`。重新生成，先跑 `check`，再用 ASCII 检查，然后为预期格、管道路径或尺寸补充断言。当前 fixture 覆盖连续地面、双向杆、间隙与高差、单向地板、窄通道、独立空间、内部快捷管道和特殊格。
 
-`dataset.py` 管理格式、坐标和加载验证，`export.py` 负责安装源提取，`fixtures.py` 准备合成数据，`stats.py` 汇总数据覆盖率，`debug.py` 提供单房可视化。开发可直接使用导出的数据或合成 fixture。版本不兼容时提升 `schema_version`，同步调整加载器及 fixture。可以用 `rejected_rooms` 跟踪丢失或坏关卡。`world_room_instances` 是所选有效世界文件里进入导出范围的房间数，等于已导出与已拒绝之和。重复率为 `1 - unique_terrains / exported_room_instances`。出口统计取地形上终止于房间出口节点的管口，每个房间的 `n*(n-1)` 包含两种方向，包含断开槽位和物理上可能无法互达的组合。
+`dataset.py` 管理格式、坐标和加载验证，`export.py` 负责安装源提取，`fixtures.py` 准备合成数据，`stats.py` 汇总数据覆盖率，`debug.py` 提供单房可视化。开发可直接使用导出的数据或合成 fixture。版本不兼容时提升 `schema_version`，同步调整加载器及 fixture。可以用 `rejected_rooms` 跟踪丢失或坏关卡。`world_room_instances` 是所选有效世界文件里进入导出范围的房间数，等于已导出与已拒绝之和。重复率为 `1 - unique_terrains / exported_room_instances`。`stats.directed_exit_pairs` 按地形中终止于房间出口节点的原始管口计算 `n*(n-1)`，其中包含剧情断开槽位对应的管口。`portals` 另外统计与有目标的剧情出口槽位匹配的玩家端点。原生管口角色按地形与剧情来源分类，端点间路径由 `reach` 单独求解。
 
 ## 限制和后续任务
 
@@ -86,6 +86,6 @@ assert 11 in grid[12, 1].flags
 - 预烘焙节点代码和完整连接行已保留，另一个预烘焙 AI 地图行未纳入格式。边界交通节点的格坐标、预烘焙连接矩阵语义、NPC 与区域交通的运行时目的地、动态业力门和裂隙规则尚待解析。生物静态配置沿用 SlugGPS 的解析口径，游戏脚本、随机刷新状态和未映射节点需要独立核查。
 - 游戏安装源按现有 SlugGPS 的基础、Downpour 及 mergedmods 优先级读取。导出会记录实际使用的文件。任意自定义 Mod 的补丁顺序和自定义区域尚未做兼容验收。
 
-P1 到 P7 的命令、覆盖口径、模型限制和验收数据见 [离线复现记录](NAVIGATION_RUN.md)。使用 `geometry` 检查单房语义、`geometry-stats` 检查全量提取、`reach` 检查单房有向出口对、`compile` 生成版本化 SQLite 数据库、`lookup` 查询数据库中的房间结果。当前模型使用普通白猫配置，保留条件路径、静态隔离和未知三类诊断，以及带动作见证的可达路径。
+P1 到 P7 的命令、覆盖口径、模型限制和验收数据见 [离线复现记录](NAVIGATION_RUN.md)。使用 `geometry` 检查单房语义、`geometry-stats` 检查全量提取、`portals` 检查管口分类、`reach` 检查单房有向出口对、`compile` 生成版本化 SQLite 数据库、`lookup` 查询数据库中的房间结果。当前模型使用普通白猫配置，保留条件路径、静态隔离和未知三类诊断，以及带动作见证的可达路径。
 
 全局规划器消费房间可达性结果和跨房间连接。房间分析层只依赖当前房间数据与显式条件。

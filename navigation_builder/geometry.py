@@ -85,6 +85,7 @@ class Geometry:
 
     def payload(self):
         return {"geometry_version": GEOMETRY_VERSION, "feature_bits": FEATURE_NAMES,
+                "portal_feature_scope": "all_raw_shortcut_mouths",
                 "terrain": self.terrain, "masks": self.masks,
                 "slopes": self.slopes, "anomalies": self.anomalies}
 
@@ -187,7 +188,7 @@ def environment(room):
             "source_issues": sorted(set(asset["issues"] + settings.get("issues", []) + instance["issues"]))}
 
 
-def geometry_svg(room, geometry):
+def geometry_svg(room, geometry, classified=None):
     height = geometry.height
     colors = {Feature.SUPPORT: "#79eb7f", Feature.CORRIDOR_H: "#ffb468",
               Feature.CORRIDOR_V: "#f0a3ff", Feature.CLEAR_ABOVE: "#87aee4"}
@@ -200,7 +201,7 @@ def geometry_svg(room, geometry):
         x, y = tile_cell(index, height)
         elements.append(f'<circle cx="{x+.5}" cy="{height-y-.5}" r=".18" fill="#ffcf61">'
                         f'<title>{escape(direction or "unresolved slope")}</title></circle>')
-    return svg_room(room).replace("</svg>", "\n".join(elements) + "\n</svg>")
+    return svg_room(room, classified).replace("</svg>", "\n".join(elements) + "\n</svg>")
 
 
 def geometry_report(dataset):
@@ -226,6 +227,7 @@ def geometry_report(dataset):
             environment_issues[key] = {"unresolved": info["unresolved"], "source_issues": info["source_issues"]}
     return {"dataset_sha256": dataset.manifest["content_sha256"], "dataset_schema": VERSION,
             "geometry_version": GEOMETRY_VERSION, "game_version": dataset.manifest["game_version"],
+            "portal_feature_scope": "all_raw_shortcut_mouths",
             "room_instances": len(dataset.rooms), "unique_terrains": len(usage),
             "unique_terrain_feature_cells": totals, "room_instance_feature_cells": weighted,
             "unique_terrain_slope_orientations": slope_counts, "terrain_anomalies": anomalies,

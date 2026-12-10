@@ -70,7 +70,7 @@ done
 python -S -m unittest tests.test_navigation_reachability tests.test_navigation_graph -v
 ```
 
-八个测试通过，包含四类结果、入口或槽位映射异常、静态几何隔离的适用范围和联合资源条件。筛选 `exported` 槽位后，基线扫描 SB_H02 12 对、LF_H01 6 对、SU_A20 12 对。30 对全为 `UNKNOWN`，其中 26 对至少一端的接管超出模型，4 对未找到见证。LF_H01 另有未解析的设置模板和效果。结果只是模型覆盖情况。输出含具体槽位和目标、环境标记、查询参数、四种状态以及相应动作路径、隔离证据或未知原因。可通过 `--throw-budget 1` 或 `2` 评估额外资源，通过 `--allow-hazard` 查找接受舌草曝光的条件路径。
+八个测试通过，包含四类结果、入口或槽位映射异常、静态几何隔离的适用范围和联合资源条件。筛选 `exported` 槽位后，基线扫描 SB_H02 12 对、LF_H01 6 对、SU_A20 12 对。三间房合计 30 个有向出口对，全为 `UNKNOWN`，其中 26 对至少一端的接管超出模型，4 对未找到见证。LF_H01 另有未解析的设置模板和效果。结果只是模型覆盖情况。输出含具体槽位和目标、环境标记、查询参数、四种状态以及相应动作路径、隔离证据或未知原因。可通过 `--throw-budget 1` 或 `2` 评估额外资源，通过 `--allow-hazard` 查找接受舌草曝光的条件路径。
 
 ## P7 批量数据库与诊断
 
@@ -99,3 +99,33 @@ SQLite schema 1 存储模型版本、数据和代码内容哈希、每个房间�
 两次全量构建分别耗时约 24.3 和 22.9 秒，进程峰值约 249 MiB，数据库约 22.3 MiB。构建了 1,404 张按需运动图，图缓存命中 384 次，出口对结果缓存命中 17,240 次。全套 Python 测试共执行 62 项，60 项通过，两项因无本地游戏安装跳过。三份 P1 SVG 另以无头 Chromium 渲染并保存到 `runtime/navigation-builder/p1/`。本次验证覆盖离线模型、数据库和调试图。实机动作轨迹、真实成功率和假阳性或假阴性率均无现场测量。
 
 可用 `compile --room MAP_ID/REGION/ROOM` 重复指定若干实例。完整数据库和诊断保留在 Git 忽略的 `runtime/navigation-builder/p7/`。阶段提交可通过 `git log --oneline --grep='Navigation Builder P[1-7]:'` 核对。
+
+## 管口分类复核
+
+```sh
+data=runtime/navigation-builder/phase0
+out=runtime/navigation-builder/portal-audit
+python -S -m navigation_builder portals "$data" white/SU/SU_A20 --output "$out/SU_A20.json"
+python -S -m navigation_builder portals "$data" --output "$out/full.json"
+python -S -m navigation_builder show "$data" white/SU/SU_A20 --format ascii --output "$out/SU_A20.txt"
+python -S -m navigation_builder geometry "$data" white/SU/SU_A20 --format svg --output "$out/SU_A20.svg"
+python -S -m navigation_builder compile "$data" "$out/p7.sqlite" --report "$out/p7-report.json"
+python -m unittest discover -s tests -v
+```
+
+普通白猫的 SU_A20 源房间为 `world/su-rooms/su_a20.txt`，剧情连接来自 `world/su/world_su.txt`。17 个原生管口由下列类别组成。四条跨房间管道的末端均带出口 flag 4，并与剧情槽位、目标及回连槽位对应。
+
+| 剧情槽位 | 入口格 | 出口节点格 | 目标 |
+| --- | --- | --- | --- |
+| 0 | (47, 28) | (52, 28) | SU_A33 |
+| 1 | (5, 20) | (1, 20) | SU_A29 |
+| 2 | (49, 12) | (52, 12) | SU_A34 |
+| 3 | (3, 2) | (3, 0) | SU_A35 |
+
+- 房内双向快捷管道共一条，连接 (41, 20) 和 (49, 14)。两端均追溯到同一条无分叉路径。
+- 生物专用口共七个。巢穴 flag 5 对应 (3, 9)、(25, 1)、(48, 32)。NPC 通行 flag 9 对应 (5, 16)、(9, 25)、(47, 26)、(49, 4)。
+- 四个口缺少确定用途的证据。区域交通 flag 12 对应 (6, 28)、(23, 1)。 (5, 32)、(21, 1) 的静态追踪没有识别到终端。四个玩家端点之间仍有 12 个模型路径 `UNKNOWN`，与这四个口的分类未知分别计数。
+
+全量按房间实例计数，原生口共 186,364 个。45,728 个匹配玩家跨房间端点，26,798 个为房内快捷管道口（13,399 条），58,182 个为生物专用口，2,044 个匹配断开的出口，53,612 个无法确认玩家用途。全部原生管口会组成 3,052,586 个有向对，其中仅按原生出口类型计算为 92,286 对。按剧情连接确认的玩家端点组成 78,726 对，与原 P7 全部已导出槽位的结果吻合，无未确认的已导出槽位。重跑 P7 后四类路径状态计数、未知原因和结果内容 SHA-256 均一致。
+
+合成用例覆盖庇护所目标、断开槽位、错配或重用管口、分叉房内管道、生物口和未解析终端。快照回归覆盖 SU_A20 及 HI_B04 前往庇护所 HI_S03 的连接。全套 Python 测试 64 项通过，两项因缺少本地游戏安装跳过。无头 Chromium 校验了调试 SVG 的分组和目标标签。生产地图的目标映射函数以 SU_A20 快照数据返回 4 个跨房连接与各自类型的其余管口。原生产网页浏览器套件依赖本地游戏地图，当前环境缺少该输入。

@@ -10,6 +10,7 @@ from .fixtures import build_fixtures
 from .envelope import envelope_payload
 from .geometry import environment, extract, geometry_report, geometry_svg
 from .motion import motion_library
+from .portals import audit_dataset, audit_room
 from .reachability import Query, analyze_room
 from .stats import summarize
 
@@ -40,6 +41,10 @@ def main(argv=None):
             cmd.add_argument("--format", choices=("json", "ascii", "svg") if name == "show" else ("json", "svg"), default="json")
         if name != "check":
             cmd.add_argument("--output", type=Path)
+    portals = commands.add_parser("portals", help="classify raw shortcut mouths using room and campaign evidence")
+    portals.add_argument("dataset", type=Path)
+    portals.add_argument("room", nargs="?", help="inspect one instance, or audit all instances when omitted")
+    portals.add_argument("--output", type=Path)
     motions = commands.add_parser("motions", help="generate the reference movement library")
     motions.add_argument("--output", type=Path)
     commands.add_parser("envelope", help="inspect reference landing candidates").add_argument("--output", type=Path)
@@ -96,6 +101,16 @@ def main(argv=None):
             if args.command == "check":
                 dataset.check()
                 print(f"Checked {len(dataset.rooms)} room instances.")
+            elif args.command == "portals":
+                if args.room:
+                    room = dataset.room(args.room)
+                    report = audit_room(room, extract(room.terrain), dataset.rooms)
+                else:
+                    report = audit_dataset(dataset)
+                if args.output:
+                    write_json(args.output, report, pretty=True)
+                else:
+                    print(json_bytes(report).decode("utf-8"))
             elif args.command == "compile":
                 if args.report and args.report.resolve() == args.output.resolve():
                     raise ValueError("Database and report paths must differ")
@@ -122,15 +137,19 @@ def main(argv=None):
                     data = json_bytes(report) + b"\n"
                 else:
                     room = dataset.room(args.room)
-                    if args.command == "geometry":
-                        geometry = extract(room.terrain)
-                        data = (geometry_svg(room, geometry).encode() if args.format == "svg" else
-                                json_bytes({**geometry.payload(), "instance": room.instance,
-                                            "environment": environment(room)}) + b"\n")
-                    elif args.format == "json":
+                    if args.command == "show" and args.format == "json":
                         data = json_bytes(vars(room)) + b"\n"
                     else:
-                        data = (ascii_room(room) + "\n" if args.format == "ascii" else svg_room(room)).encode()
+                        geometry = extract(room.terrain)
+                        report = audit_room(room, geometry, dataset.rooms)
+                        mouths = report["shortcuts"]
+                        if args.command == "geometry":
+                            data = (geometry_svg(room, geometry, mouths).encode() if args.format == "svg" else
+                                    json_bytes({**geometry.payload(), "instance": room.instance,
+                                                "environment": environment(room), "portal_audit": report}) + b"\n")
+                        else:
+                            data = (ascii_room(room, mouths) + "\n" if args.format == "ascii" else
+                                    svg_room(room, mouths)).encode()
                 if args.output:
                     write_file(args.output, data)
                 else:
