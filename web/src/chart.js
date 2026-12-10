@@ -78,6 +78,7 @@ export class Chart {
     this.players.forEach(({marker}) => marker.remove());
     this.players.clear();
     this.clearImages();
+    this.trail?.remove();
     for (const group of [this.paths, this.rooms, this.poi, this.navigation, this.endpoint]) group.clearLayers();
     this.region = null;
     this.data = null;
@@ -259,11 +260,15 @@ export class Chart {
     });
   }
 
-  renderTrail(points) {
-    if (this.trail) this.trail.remove();
-    this.trail = null;
-    if (points.length > 1)
-      this.trail = L.polyline(points, {color: ink("--blue"), weight: 1.5, opacity: 0.62, interactive: false}).addTo(this.paths);
+  renderTrail(segments) {
+    if (!segments.length) {
+      this.trail?.remove();
+      return;
+    }
+    this.trail ??= L.polyline([], {weight: 1.5, opacity: 0.62, interactive: false, renderer: this.endpointRenderer,
+      className: "player-trail"});
+    this.trail.setStyle({color: ink("--blue")});
+    this.trail.setLatLngs(segments).addTo(this.map);
   }
 
   setPlayers(players, primary, moving, stale, follow) {

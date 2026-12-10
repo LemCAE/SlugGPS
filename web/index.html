@@ -34,6 +34,12 @@
           <div><dt>业力</dt><dd id="karma">—</dd></div>
           <div><dt>上次庇护</dt><dd id="shelter">—</dd></div>
         </dl>
+        <div id="room-creatures-panel" class="room-creatures-panel">
+          <button type="button" id="room-creatures-toggle" class="room-creatures-toggle" aria-expanded="false" aria-controls="room-creatures-body"><span id="room-creatures-summary">实时生物 · 已关闭</span></button>
+          <div id="room-creatures-body" hidden>
+            <ul id="room-creatures-list" class="room-creatures-list"></ul>
+          </div>
+        </div>
       </section></div>
       <div id="home-browse"><section id="panel-browse" class="browse">
         <div class="section-head"><h2>浏览地图</h2><button type="button" class="dock-panel" data-dock="browse">↗</button></div>
@@ -89,7 +95,7 @@
       <div id="map-message" class="map-message" role="status" hidden></div>
       <div class="map-footer">
         <div class="legend" aria-label="地图图例">
-          <span><i class="dot"></i>玩家</span><span data-symbol="shelter">庇护所</span><span data-symbol="gate">业力门</span>
+          <span><i class="dot"></i>玩家</span><span id="legend-live-creatures" hidden><i class="live-legend-dot"></i>实时生物</span><span data-symbol="shelter">庇护所</span><span data-symbol="gate">业力门</span>
           <span id="legend-detail" hidden><span data-symbol="RoomExit">房间出口</span><span data-symbol="Normal">快捷管道</span><span data-symbol="CreatureHole">生物巢穴</span></span>
         </div>
         <div class="layer-control">
@@ -115,7 +121,8 @@
                 <button id="access" class="quiet" hidden>设置访问令牌</button>
               </fieldset>
               <label class="layer-field">刷新上限<select id="refresh-rate"><option value="2">2 Hz</option><option value="5">5 Hz</option><option value="10" selected>10 Hz</option><option value="20">20 Hz</option><option value="30">30 Hz</option></select></label>
-              <label class="layer-field">墙壁明暗<select id="wall-palette"><option value="light-walls">亮墙 · 暗空地</option><option value="dark-walls">暗墙 · 亮空地</option></select></label>
+              <label class="layer-field">墙壁明暗<select id="wall-palette" aria-describedby="wall-palette-note"><option value="light-walls">亮墙 · 暗空地</option><option value="dark-walls">暗墙 · 亮空地</option></select></label>
+              <p id="wall-palette-note" hidden></p>
               <label class="layer-field">细节密度<select id="detail-level"><option value="auto">随缩放自动调整</option><option value="overview">区域总览</option><option value="browse">房间浏览</option><option value="detail">房间细节</option></select></label>
               <label class="layer-field">跟随换房<select id="room-follow"><option value="pan">平移并保持缩放</option><option value="fit">适配新房间尺寸</option></select></label>
               <fieldset class="settings-group">
@@ -140,6 +147,20 @@
                 <label><input id="show-room-traces" type="checkbox"> 房间内管道路迹（虚线）</label>
                 <label><input id="show-creatures" type="checkbox" checked> 静态生物生成</label>
               </div>
+              <fieldset class="settings-group">
+                <legend>实时生物雷达</legend>
+                <div class="layer-grid">
+                  <label><input id="live-creatures" type="checkbox"> 启用实时生物</label>
+                  <label><input id="live-only-current-room" type="checkbox"> 仅当前房间</label>
+                  <label><input id="live-show-realized" type="checkbox" checked> 已实体化生物</label>
+                  <label><input id="live-show-abstract" type="checkbox" checked> 抽象生物</label>
+                  <label><input id="live-show-dead" type="checkbox" checked> 死亡生物</label>
+                  <label><input id="live-show-names" type="checkbox"> 生物名称</label>
+                  <label><input id="live-show-velocity" type="checkbox" checked> 运动方向</label>
+                  <label><input id="live-show-trails" type="checkbox"> 生物轨迹</label>
+                </div>
+                <p id="live-creatures-note">默认关闭；与静态巢穴生成独立显示。</p>
+              </fieldset>
               <label class="layer-field">生物类别<select id="creature-group"><option value="all">全部</option><option value="lizard">蜥蜴</option><option value="insect">虫类与蛛类</option><option value="flying">飞行生物</option><option value="aquatic">水生生物</option><option value="scavenger">拾荒者</option><option value="other">其他</option></select></label>
               <div class="layer-grid layer-items">
                 <label><input id="show-food" type="checkbox" checked> 食物与植物</label>

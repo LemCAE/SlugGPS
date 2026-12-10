@@ -6,12 +6,13 @@ using BepInEx;
 
 namespace SlugGPS
 {
-    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.1.0")]
+    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.2.0")]
     public sealed class Plugin : BaseUnityPlugin
     {
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly Meadow meadow = new Meadow();
         private Sender sender;
+        private CreatureTracker creatureTracker;
         private RainWorldGame previousGame;
         private string sessionId;
         private long sequence;
@@ -29,10 +30,21 @@ namespace SlugGPS
             var frequency = Math.Max(1, Math.Min(30, Config.Bind("Telemetry", "Frequency", 10, "Samples per second").Value));
             shareMeadowPeers = Config.Bind("Telemetry", "ShareMeadowPeers", false,
                 "Include locally available Rain Meadow peer positions only with their consent").Value;
+            var creatureConfig = new CreatureTrackerConfig
+            {
+                Enabled = Config.Bind("Creatures", "Enabled", true, "Enable live creature telemetry").Value,
+                RealizedFrequency = Math.Max(1, Math.Min(30, Config.Bind("Creatures", "RealizedFrequency", 10, "Realized creature samples per second").Value)),
+                AbstractFrequency = Math.Max(1, Math.Min(10, Config.Bind("Creatures", "AbstractFrequency", 2, "Abstract creature samples per second").Value)),
+                MaxRealizedCount = Math.Max(1, Math.Min(500, Config.Bind("Creatures", "MaxRealizedCount", 120, "Maximum realized creatures per frame").Value)),
+                MaxAbstractCount = Math.Max(0, Math.Min(500, Config.Bind("Creatures", "MaxAbstractCount", 240, "Maximum abstract creatures per frame (0 disables)").Value)),
+                RealizedMaxRoomDistance = Math.Max(-1, Math.Min(20, Config.Bind("Creatures", "RealizedMaxRoomDistance", -1, "Max room hops for realized creatures (-1 = all active rooms)").Value)),
+                AbstractMaxRoomDistance = Math.Max(-1, Math.Min(50, Config.Bind("Creatures", "AbstractMaxRoomDistance", -1, "Max room hops for abstract creatures (-1 = whole region)").Value))
+            };
+            creatureTracker = new CreatureTracker(creatureConfig);
             sampleInterval = 1d / frequency;
             sender = new Sender(port);
             On.RainWorld.Update += AfterUpdate;
-            Logger.LogInfo($"SlugGPS telemetry enabled, 127.0.0.1:{port}, {frequency} Hz");
+            Logger.LogInfo($"SlugGPS telemetry enabled, 127.0.0.1:{port}, {frequency} Hz, creatures={(creatureConfig.Enabled ? $"{creatureConfig.RealizedFrequency}/{creatureConfig.AbstractFrequency} Hz" : "off")}");
         }
 
         private void OnDisable()
@@ -41,6 +53,7 @@ namespace SlugGPS
             EndSession();
             sender?.Dispose();
             sender = null;
+            creatureTracker = null;
             previousGame = null;
         }
 
@@ -68,18 +81,30 @@ namespace SlugGPS
                     sequence = 0;
                     nextSample = 0;
                     previousPlayers.Clear();
+                    creatureTracker?.Reset();
                 }
                 string region = game?.world?.region?.name;
                 string status = game == null ? "menu" : game.GamePaused ? "paused" :
                     game.Players?.Count > 0 ? "playing" : "loading";
                 bool changed = status != previousStatus || region != previousRegion || previousMeadow != meadow.InLobby;
                 changed |= PlayerTransitions(game);
-                if (!changed && now < nextSample) return;
-                nextSample = now + (game == null ? 1 : sampleInterval);
-                previousStatus = status;
-                previousRegion = region;
-                previousMeadow = meadow.InLobby;
-                sender.Publish(Capture(game, region, status));
+                if (changed || now >= nextSample)
+                {
+                    nextSample = now + (game == null ? 1 : sampleInterval);
+                    if (region != previousRegion || status == "menu")
+                    {
+                        creatureTracker?.Reset();
+                        sender.ClearPendingCreatures();
+                    }
+                    previousStatus = status;
+                    previousRegion = region;
+                    previousMeadow = meadow.InLobby;
+                    sender.Publish(Capture(game, region, status));
+                }
+                if (game != null && (status == "playing" || status == "paused"))
+                {
+                    creatureTracker?.Tick(game, sender, meadow, sessionId, sessionStartedMs, region, status, now);
+                }
             }
             catch (Exception ex) { Warn(ex); }
         }

@@ -369,6 +369,56 @@ class InstalledMapProvider:
             precision, point = "position", position(room, player.x, player.y)
         return {"precision": precision, "room": room["id"], "layer": room["layer"], "point": point}
 
+    def resolve_creature(self, map_id, code, creature, game_version):
+        room_name = creature.get("room")
+        if not map_id or not code or not room_name:
+            return {"precision": "unavailable"}
+        target_code = code.upper()
+        creature_region = creature.get("region")
+        if creature_region and creature_region.upper() != target_code:
+            return {"precision": "unavailable", "reason": "region_mismatch"}
+        region = self.region(map_id, target_code)
+        room = region["rooms"].get(room_name.upper()) if region else None
+        if not room:
+            return {"precision": "unavailable"}
+        width_tiles = creature.get("width_tiles")
+        height_tiles = creature.get("height_tiles")
+        size_matches = (width_tiles is None and height_tiles is None) or (width_tiles, height_tiles) == (
+            room["width"], room["height"]
+        )
+        matching_room = (
+            region["source"] == "installed_game"
+            and self.version is not None
+            and game_version == self.version
+            and size_matches
+        )
+        reported = creature.get("precision")
+        if creature.get("in_den") is True or reported == "unavailable":
+            return {"precision": "room", "room": room["id"], "layer": room["layer"]}
+        if creature.get("in_shortcut") is True:
+            sx, sy = creature.get("shortcut_tile_x"), creature.get("shortcut_tile_y")
+            if (matching_room and sx is not None and sy is not None
+                    and 0 <= sx < room["width"] and 0 <= sy < room["height"]):
+                return {"precision": "tile", "source_kind": "shortcut", "room": room["id"],
+                        "layer": room["layer"], "point": position(room, sx * 20 + 10, sy * 20 + 10)}
+            return {"precision": "room", "room": room["id"], "layer": room["layer"]}
+        if creature.get("realized") is True and reported == "precise":
+            x, y = creature.get("x"), creature.get("y")
+            if (matching_room and width_tiles == room["width"] and height_tiles == room["height"]
+                    and x is not None and y is not None
+                    and -20 <= x <= room["width"] * 20 + 20 and -20 <= y <= room["height"] * 20 + 20):
+                cx = min(max(float(x), 0.0), room["width"] * 20.0)
+                cy = min(max(float(y), 0.0), room["height"] * 20.0)
+                return {"precision": "precise", "room": room["id"], "layer": room["layer"],
+                        "point": position(room, cx, cy)}
+            return {"precision": "room", "room": room["id"], "layer": room["layer"]}
+        if reported == "tile":
+            tx, ty = creature.get("tile_x"), creature.get("tile_y")
+            if matching_room and tx is not None and ty is not None and 0 <= tx < room["width"] and 0 <= ty < room["height"]:
+                return {"precision": "tile", "room": room["id"], "layer": room["layer"],
+                        "point": position(room, tx * 20 + 10, ty * 20 + 10)}
+        return {"precision": "room", "room": room["id"], "layer": room["layer"]}
+
 
 def find_route(region, start, target):
     rooms = region["rooms"]

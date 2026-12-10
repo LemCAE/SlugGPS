@@ -3,7 +3,8 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 
-from .protocol import Telemetry, decode
+from .creatures import CreatureStore
+from .protocol import CreatureSnapshot, Telemetry, decode
 
 
 @dataclass
@@ -19,16 +20,26 @@ class Sessions:
         self.clock = clock
         self.active: dict[str, Received] = {}
         self.retired: OrderedDict[tuple[str, str], None] = OrderedDict()
+        self.creatures = CreatureStore(clock=clock, realized_disconnect=disconnect)
         self.accepted = 0
         self.rejected = 0
         self.ignored = 0
         self.changed = asyncio.Event()
+
+    def _wake(self):
+        event = self.changed
+        self.changed = asyncio.Event()
+        event.set()
 
     def receive(self, data: bytes):
         try:
             packet = decode(data)
         except (ValueError, RecursionError):
             self.rejected += 1
+            return
+        if isinstance(packet, CreatureSnapshot):
+            if self.creatures.receive(packet, self):
+                self._wake()
             return
         now = self.clock()
         key = packet.source, packet.session_id
@@ -49,12 +60,11 @@ class Sessions:
             if len(self.retired) > 128:
                 self.retired.popitem(last=False)
         self.active[packet.source] = Received(packet, now)
+        self.creatures.on_session_update(packet.source, packet.session_id, packet.status, packet.region, self.retired)
         self.accepted += 1
-        event = self.changed
-        self.changed = asyncio.Event()
-        event.set()
+        self._wake()
 
-    def state(self):
+    def active_received(self):
         received = self.active.get("game")
         demo = self.active.get("simulator")
         if demo and (
@@ -62,6 +72,10 @@ class Sessions:
             or (self.clock() - received.at >= self.disconnect and self.clock() - demo.at < self.disconnect)
         ):
             received = demo
+        return received
+
+    def state(self):
+        received = self.active_received()
         if not received:
             return {"connection": "disconnected", "age_seconds": None, "telemetry": None}
         age = self.clock() - received.at
@@ -73,6 +87,15 @@ class Sessions:
             "age_seconds": round(age, 3),
             "telemetry": received.packet.model_dump(mode="json"),
         }
+
+    def creatures_state(self):
+        received = self.active_received()
+        if not received:
+            return self.creatures.snapshot(None, None)
+        age = self.clock() - received.at
+        if age >= self.disconnect or received.packet.status in ("menu", "ended"):
+            return self.creatures.snapshot(None, None)
+        return self.creatures.snapshot(received.packet.source, received.packet.session_id, received.packet.region)
 
 
 class Receiver(asyncio.DatagramProtocol):

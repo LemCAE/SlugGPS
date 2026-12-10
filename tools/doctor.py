@@ -1,4 +1,5 @@
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import socket
@@ -7,6 +8,10 @@ from urllib.request import ProxyHandler, Request, build_opener
 import os
 
 from tools.discovery import ASSETS, locate_game
+
+
+def _file_sha256(path: Path) -> str:
+    return sha256(path.read_bytes()).hexdigest()
 
 
 def main():
@@ -31,9 +36,16 @@ def main():
                     values = [Path(value.removeprefix("[WORKSHOP]")).name for value in values]
                 print(name + ":", ", ".join(values) or "(empty)")
         for relative in ("RainWorld_Data/Managed/Assembly-CSharp.dll", "BepInEx/core/BepInEx.dll",
-                         "BepInEx/plugins/HOOKS-Assembly-CSharp.dll", ASSETS / "world/su/map_su.png",
-                         ASSETS / "mods/sluggps/plugins/SlugGPS.dll"):
+                         "BepInEx/plugins/HOOKS-Assembly-CSharp.dll", ASSETS / "world/su/map_su.png"):
             print(str(relative) + ":", "found" if (game / relative).is_file() else "missing")
+        installed_dll = game / ASSETS / "mods/sluggps/plugins/SlugGPS.dll"
+        dist_dll = Path("runtime/dist/sluggps/plugins/SlugGPS.dll")
+        if not installed_dll.is_file():
+            print(str(ASSETS / "mods/sluggps/plugins/SlugGPS.dll") + ": missing (run scripts/install_mod.ps1)")
+        elif dist_dll.is_file() and _file_sha256(installed_dll) != _file_sha256(dist_dll):
+            print(str(ASSETS / "mods/sluggps/plugins/SlugGPS.dll") + ": outdated (run scripts/install_mod.ps1 to update)")
+        else:
+            print(str(ASSETS / "mods/sluggps/plugins/SlugGPS.dll") + ": found (up to date)")
     cache = Path("runtime/map-cache")
     print("Cached map layers:", sum(1 for _ in cache.glob("*.png")))
     token = os.getenv("SLUGGPS_TOKEN") or config.get("access_token")

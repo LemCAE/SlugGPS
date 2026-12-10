@@ -1,6 +1,526 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "Creature": {
+      "properties": {
+        "id": {
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_. -]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "species": {
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_. :-]+$",
+          "title": "Species",
+          "type": "string"
+        },
+        "room": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Room"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "vx": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vx"
+        },
+        "vy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vy"
+        },
+        "width_tiles": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width Tiles"
+        },
+        "height_tiles": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height Tiles"
+        },
+        "tile_x": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tile X"
+        },
+        "tile_y": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tile Y"
+        },
+        "shortcut_tile_x": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shortcut Tile X"
+        },
+        "shortcut_tile_y": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shortcut Tile Y"
+        },
+        "node": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Node"
+        },
+        "alive": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alive"
+        },
+        "realized": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Realized"
+        },
+        "in_shortcut": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "In Shortcut"
+        },
+        "in_den": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "In Den"
+        },
+        "precision": {
+          "default": "unavailable",
+          "enum": [
+            "precise",
+            "tile",
+            "room",
+            "unavailable"
+          ],
+          "title": "Precision",
+          "type": "string"
+        },
+        "body_size": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body Size"
+        },
+        "variant": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variant"
+        },
+        "relation": {
+          "anyOf": [
+            {
+              "enum": [
+                "friendly",
+                "neutral",
+                "hostile",
+                "fearful",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relation"
+        }
+      },
+      "required": [
+        "id",
+        "species"
+      ],
+      "title": "Creature",
+      "type": "object"
+    },
+    "CreatureSnapshot": {
+      "properties": {
+        "protocol_version": {
+          "const": 1,
+          "title": "Protocol Version",
+          "type": "integer"
+        },
+        "type": {
+          "const": "creatures_snapshot",
+          "title": "Type",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "game",
+            "simulator"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_. -]+$",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "sequence": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "session_started_ms": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Started Ms"
+        },
+        "frame_id": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Frame Id",
+          "type": "integer"
+        },
+        "scope": {
+          "default": "realized",
+          "enum": [
+            "realized",
+            "abstract",
+            "all"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "game_version": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Game Version"
+        },
+        "campaign": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Campaign"
+        },
+        "map_variant": {
+          "anyOf": [
+            {
+              "enum": [
+                "base",
+                "downpour"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Variant"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "enum": [
+                "loading",
+                "playing",
+                "paused",
+                "menu",
+                "ended"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
+        "part_index": {
+          "default": 0,
+          "exclusiveMaximum": 32,
+          "minimum": 0,
+          "title": "Part Index",
+          "type": "integer"
+        },
+        "part_count": {
+          "default": 1,
+          "maximum": 32,
+          "minimum": 1,
+          "title": "Part Count",
+          "type": "integer"
+        },
+        "complete": {
+          "default": true,
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "truncated": {
+          "default": false,
+          "title": "Truncated",
+          "type": "boolean"
+        },
+        "total_count": {
+          "anyOf": [
+            {
+              "maximum": 5000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total Count"
+        },
+        "sampled_at_ms": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sampled At Ms"
+        },
+        "creatures": {
+          "items": {
+            "$ref": "#/$defs/Creature"
+          },
+          "maxItems": 128,
+          "title": "Creatures",
+          "type": "array"
+        }
+      },
+      "required": [
+        "protocol_version",
+        "type",
+        "source",
+        "session_id",
+        "sequence",
+        "frame_id"
+      ],
+      "title": "CreatureSnapshot",
+      "type": "object"
+    },
     "Player": {
       "properties": {
         "id": {
@@ -210,240 +730,250 @@
       ],
       "title": "Player",
       "type": "object"
-    }
-  },
-  "properties": {
-    "protocol_version": {
-      "const": 1,
-      "title": "Protocol Version",
-      "type": "integer"
     },
-    "type": {
-      "enum": [
-        "hello",
-        "snapshot",
-        "session_end"
-      ],
-      "title": "Type",
-      "type": "string"
-    },
-    "source": {
-      "enum": [
-        "game",
-        "simulator"
-      ],
-      "title": "Source",
-      "type": "string"
-    },
-    "session_id": {
-      "maxLength": 96,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9_. -]+$",
-      "title": "Session Id",
-      "type": "string"
-    },
-    "sequence": {
-      "maximum": 9007199254740991,
-      "minimum": 0,
-      "title": "Sequence",
-      "type": "integer"
-    },
-    "session_started_ms": {
-      "anyOf": [
-        {
+    "Telemetry": {
+      "properties": {
+        "protocol_version": {
+          "const": 1,
+          "title": "Protocol Version",
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "hello",
+            "snapshot",
+            "session_end"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "game",
+            "simulator"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_. -]+$",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "sequence": {
           "maximum": 9007199254740991,
           "minimum": 0,
+          "title": "Sequence",
           "type": "integer"
         },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Session Started Ms"
-    },
-    "game_version": {
-      "anyOf": [
-        {
-          "maxLength": 96,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_. -]+$",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Game Version"
-    },
-    "game_mode": {
-      "anyOf": [
-        {
-          "maxLength": 96,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_. -]+$",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Game Mode"
-    },
-    "campaign": {
-      "anyOf": [
-        {
-          "maxLength": 96,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_. -]+$",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Campaign"
-    },
-    "map_variant": {
-      "anyOf": [
-        {
-          "enum": [
-            "base",
-            "downpour"
+        "session_started_ms": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
           ],
+          "default": null,
+          "title": "Session Started Ms"
+        },
+        "game_version": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Game Version"
+        },
+        "game_mode": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Game Mode"
+        },
+        "campaign": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Campaign"
+        },
+        "map_variant": {
+          "anyOf": [
+            {
+              "enum": [
+                "base",
+                "downpour"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Variant"
+        },
+        "status": {
+          "enum": [
+            "loading",
+            "playing",
+            "paused",
+            "menu",
+            "ended"
+          ],
+          "title": "Status",
           "type": "string"
         },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Map Variant"
-    },
-    "status": {
-      "enum": [
-        "loading",
-        "playing",
-        "paused",
-        "menu",
-        "ended"
-      ],
-      "title": "Status",
-      "type": "string"
-    },
-    "region": {
-      "anyOf": [
-        {
-          "maxLength": 96,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_. -]+$",
-          "type": "string"
+        "region": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
         },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Region"
-    },
-    "cycle": {
-      "anyOf": [
-        {
-          "type": "integer"
+        "cycle": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cycle"
         },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Cycle"
-    },
-    "rain_remaining_seconds": {
-      "anyOf": [
-        {
-          "type": "number"
+        "rain_remaining_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rain Remaining Seconds"
         },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Rain Remaining Seconds"
-    },
-    "rain_state": {
-      "anyOf": [
-        {
-          "maxLength": 96,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_. -]+$",
-          "type": "string"
+        "rain_state": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rain State"
         },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Rain State"
-    },
-    "karma": {
-      "anyOf": [
-        {
-          "type": "integer"
+        "karma": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Karma"
         },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Karma"
-    },
-    "karma_cap": {
-      "anyOf": [
-        {
-          "type": "integer"
+        "karma_cap": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Karma Cap"
         },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Karma Cap"
-    },
-    "shelter": {
-      "anyOf": [
-        {
-          "maxLength": 96,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_. -]+$",
-          "type": "string"
+        "shelter": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_. -]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shelter"
         },
-        {
-          "type": "null"
+        "players": {
+          "items": {
+            "$ref": "#/$defs/Player"
+          },
+          "maxItems": 8,
+          "title": "Players",
+          "type": "array"
         }
-      ],
-      "default": null,
-      "title": "Shelter"
-    },
-    "players": {
-      "items": {
-        "$ref": "#/$defs/Player"
       },
-      "maxItems": 8,
-      "title": "Players",
-      "type": "array"
+      "required": [
+        "protocol_version",
+        "type",
+        "source",
+        "session_id",
+        "sequence",
+        "status"
+      ],
+      "title": "Telemetry",
+      "type": "object"
     }
   },
-  "required": [
-    "protocol_version",
-    "type",
-    "source",
-    "session_id",
-    "sequence",
-    "status"
-  ],
-  "title": "Telemetry",
-  "type": "object"
+  "anyOf": [
+    {
+      "$ref": "#/$defs/Telemetry"
+    },
+    {
+      "$ref": "#/$defs/CreatureSnapshot"
+    }
+  ]
 }

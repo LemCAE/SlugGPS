@@ -53,6 +53,7 @@ class IntegrationTests(unittest.TestCase):
         layer_url = "/api/maps/white/regions/SU/layers/0.png"
         image = self.client.get(layer_url)
         self.assertEqual(image.headers["content-type"], "image/png")
+        self.assertEqual(image.headers["x-sluggps-wall-palette"], "light-walls")
         self.assertEqual(image.content[:8], b"\x89PNG\r\n\x1a\n")
         self.assertIn("private", image.headers["cache-control"])
         flat = self.client.get("/api/maps/white/regions/SU").json()
@@ -64,6 +65,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn('viewBox="0 0 48 9"', image.text)
         inverse = self.client.get(flat["flat"]["image"] + "&palette=dark-walls")
         self.assertEqual(inverse.status_code, 200)
+        self.assertEqual(inverse.headers["x-sluggps-wall-palette"], "dark-walls")
         self.assertEqual(self.client.get(layer_url, params={"palette": "typo"}).status_code, 422)
         self.assertEqual(self.client.get("/api/maps/white/search?q=Fixture").json()[0]["region"], "SU")
         route = self.client.get("/api/route", params={"map_id": "white", "region": "SU", "start": "A", "target": "C"})

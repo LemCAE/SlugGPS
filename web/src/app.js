@@ -1,5 +1,7 @@
 import {Chart} from "./chart.js";
+import {LiveCreatureLayer, renderRoomCreatureStats} from "./creatures.js";
 import {DetailLayer} from "./details.js";
+import {darkWalls} from "./terrain.js";
 
 const $ = (id) => document.getElementById(id);
 const setText = (id, value) => {
@@ -46,6 +48,9 @@ const viewKey = (mapId, code, layout) => `${mapId}/${code}${layout === "flat" ? 
 const checkboxes = {poi: true, trail: true, spoilers: false, "show-geometry": true, "show-connections": true,
   "show-room-traces": false,
   "show-exits": true, "show-pipes": true, "show-dens": true, "show-creatures": true, "show-tags": true,
+  "live-creatures": false, "live-only-current-room": false, "live-show-realized": true,
+  "live-show-abstract": true, "live-show-dead": true, "live-show-names": false,
+  "live-show-velocity": true, "live-show-trails": false,
   "show-sealed": preference("show-exits", true), "show-gate-crossings": preference("show-exits", true),
   "show-rifts": preference("show-exits", true), "show-dead": preference("show-pipes", true),
   "show-transports": preference("show-pipes", true), "show-npc": preference("show-pipes", true),
@@ -56,6 +61,7 @@ for (const [id, initial] of Object.entries(checkboxes)) {
   $(id).addEventListener("change", () => {
     save(id, $(id).checked);
     draw(true);
+    updateRoomCreatureStats();
     if (id === "spoilers") search();
   });
 }
@@ -69,6 +75,8 @@ for (const [id, initial] of Object.entries({"detail-level": "auto", "room-follow
   $(id).addEventListener("change", () => {
     save(id, $(id).value);
     detailLayer.schedule();
+    updateLiveCreatures();
+    updateRoomCreatureStats();
   });
 }
 for (const [id, initial, onChange] of [["refresh-rate", "10", connect], ["wall-palette", "light-walls", loadTerrain]]) {
@@ -100,9 +108,54 @@ async function fetchLocal(path, signal) {
 
 const getJson = async (path, signal) => (await fetchLocal(path, signal)).json();
 const detailLayer = new DetailLayer(chart, getJson, jumpTo, targetAllowed);
+const liveCreatureLayer = new LiveCreatureLayer(chart);
+
+function liveCreatureOptions(visibleRooms = null) {
+  return {
+    enabled: $("live-creatures").checked,
+    onlyCurrentRoom: $("live-only-current-room").checked,
+    showRealized: $("live-show-realized").checked,
+    showAbstract: $("live-show-abstract").checked,
+    showDead: $("live-show-dead").checked,
+    showNames: $("live-show-names").checked,
+    showVelocity: $("live-show-velocity").checked,
+    showTrails: $("live-show-trails").checked,
+    group: $("creature-group").value,
+    detailLevel: detailLayer.level(),
+    currentRoom: primary?.mapping?.room || primary?.room || chart.focusedRoom || null,
+    live: transport === "connected" && lastState?.connection === "live",
+    visibleRooms,
+  };
+}
+
+function updateLiveCreatures() {
+  if (!chart.data || chart.data.map_id !== selection.map || chart.data.id !== selection.region) return;
+  const visibleRooms = $("spoilers").checked ? roomLog() : null;
+  liveCreatureLayer.update(lastState, liveCreatureOptions(visibleRooms));
+  $("legend-live-creatures").hidden = !$("live-creatures").checked || !lastState?.creatures_state?.available;
+  const note = lastState?.telemetry && lastState.connection !== "disconnected" && !lastState.creatures_state?.available
+    ? "当前数据源未发送实时生物数据（可能为旧版 Mod）。"
+    : lastState?.creatures_state?.truncated
+      ? "已达单帧采集上限，部分远端生物已截断。"
+      : "默认关闭；与静态巢穴生成独立显示。";
+  setText("live-creatures-note", note);
+}
+
+function updateRoomCreatureStats() {
+  const targetRoom = primary?.mapping?.room || primary?.room || chart.focusedRoom || null;
+  renderRoomCreatureStats($("room-creatures-panel"), $("room-creatures-summary"),
+    $("room-creatures-list"), lastState, targetRoom, liveCreatureOptions());
+}
+
+$("room-creatures-toggle").addEventListener("click", () => {
+  const expanded = $("room-creatures-toggle").getAttribute("aria-expanded") === "true";
+  $("room-creatures-toggle").setAttribute("aria-expanded", String(!expanded));
+  $("room-creatures-body").hidden = expanded;
+});
 
 chart.map.on("moveend zoomend resize", () => {
   detailLayer.schedule();
+  updateLiveCreatures();
   if (!chart.data || chart.data.id !== selection.region || chart.data.map_id !== selection.map) return;
   const center = chart.map.getCenter();
   const prefix = viewKey(chart.data.map_id, chart.data.id, chart.layout);
@@ -189,6 +242,7 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
   terrainRequest?.abort();
   chart.followId = null;
   detailLayer.clear();
+  liveCreatureLayer.clear();
   const request = {controller: new AbortController(), focus: focusRoom, layout};
   mapRequest = request;
   const signal = request.controller.signal;
@@ -272,7 +326,15 @@ async function loadTerrain() {
   const results = await Promise.allSettled(data.layers.map(async (layer) => {
     const path = new URL(layer.image, location.origin);
     path.searchParams.set("palette", palette);
-    const blob = await (await fetchLocal(path, signal)).blob();
+    path.searchParams.set("palette_rev", "1");
+    const response = await fetchLocal(path, signal);
+    let blob;
+    if (palette === "dark-walls" && response.headers.get("X-SlugGPS-Wall-Palette") !== palette) {
+      await response.body?.cancel();
+      blob = await darkWalls(await (await fetchLocal(layer.image, signal)).blob());
+    } else {
+      blob = await response.blob();
+    }
     const url = URL.createObjectURL(blob);
     try {
       const decoded = new Image();
@@ -299,6 +361,13 @@ async function loadTerrain() {
     }
   }
   showMessage(images.length < results.length ? "部分地图图层不可用。" : "");
+}
+
+function updatePaletteControl(data) {
+  const hint = !data.layers.length ? "此地图只有轮廓。" : $("spoilers").checked ? "探索筛选已隐藏地形底图。" : "";
+  $("wall-palette").disabled = Boolean(hint);
+  $("wall-palette-note").hidden = !hint;
+  setText("wall-palette-note", hint);
 }
 
 function playerOnChart() {
@@ -337,6 +406,7 @@ function draw(force = false) {
   const details = [$("layer").value, $("poi").checked, visibleRooms?.size ?? "all", $("show-connections").checked,
     $("show-geometry").checked, $("show-rifts").checked].join("/");
   if (force || drawn !== details) {
+    updatePaletteControl(data);
     chart.paint($("layer").value, $("poi").checked, visibleRooms, $("show-connections").checked, symbols.room_tags,
       {geometry: $("show-geometry").checked, rifts: $("show-rifts").checked, riftSymbol: symbols.symbols?.WatcherRift});
     drawn = details;
@@ -349,14 +419,22 @@ function draw(force = false) {
   const pin = playerOnChart() ? primary : null;
   chart.setPlayers(players, pin, live && packet?.status === "playing", !live, follow && live);
   if (force) chart.renderRoute(route?.map === data.map_id && route?.region === data.id ? route : null);
-  const currentTrail = [];
-  const trackRoom = `${data.map_id}/${data.id}/${pin?.mapping.room}`;
-  if ($("trail").checked && hasRoomPoint(pin?.mapping)) {
-    for (let i = track.length - 1; i >= 0 && track[i].key === trackRoom; i -= 1) {
-      currentTrail.unshift(chart.point(pin.mapping.room, track[i].point));
+  const segments = [];
+  if ($("trail").checked) {
+    const regionKey = `${data.map_id}/${data.id}`;
+    let previousRoom = null;
+    for (const entry of track) {
+      if (entry.region !== regionKey || !chart.painted.has(entry.room)) {
+        previousRoom = null;
+        continue;
+      }
+      if (entry.room !== previousRoom) segments.push([]);
+      segments.at(-1).push(chart.point(entry.room, entry.point));
+      previousRoom = entry.room;
     }
   }
-  chart.renderTrail(currentTrail);
+  chart.renderTrail(segments.filter(segment => segment.length > 1));
+  updateLiveCreatures();
 }
 
 function remember(state, player) {
@@ -375,11 +453,10 @@ function remember(state, player) {
   if (!visited.has(key)) visited.set(key, new Set());
   visited.get(key).add(player.mapping.room);
   if (!hasRoomPoint(player.mapping) || packet.status !== "playing") return;
-  const room = key + "/" + player.mapping.room;
+  const {room, point} = player.mapping;
   const last = track.at(-1);
-  const point = player.mapping.point;
-  if (last?.key !== room || Math.hypot(last.point[0] - point[0], last.point[1] - point[1]) > 1) {
-    track.push({key: room, point});
+  if (last?.region !== key || last.room !== room || Math.hypot(last.point[0] - point[0], last.point[1] - point[1]) >= 1) {
+    track.push({region: key, room, point});
     if (track.length > 160) track.shift();
   }
 }
@@ -415,6 +492,7 @@ function updateStatus() {
     (player.food_max == null ? "" : `（上限 ${player.food_max}）`));
   setText("karma", packet?.karma == null ? "—" : `${packet.karma + 1} / ${packet.karma_cap == null ? "—" : packet.karma_cap + 1}`);
   setText("shelter", packet?.shelter ?? "—");
+  updateRoomCreatureStats();
   describeFrame();
 }
 
@@ -621,6 +699,7 @@ async function boot() {
     mapList = await getJson("/api/maps");
     symbols = await getJson("/api/map-symbols");
     detailLayer.setSymbols(symbols);
+    liveCreatureLayer.setSymbols(symbols);
     $("access").hidden = !token;
     options($("campaign"), mapList, (item) => item.name + ({alternate: " · 替代", hidden: " · 隐藏"}[item.mode] || ""),
       (item) => expansions[item.variant]);

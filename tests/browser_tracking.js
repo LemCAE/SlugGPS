@@ -35,6 +35,9 @@ async (page) => {
   await page.locator("#focus-room").click();
   const walking = await centered();
   assert(walking <= 2, `Moving follow left center by ${walking} px`);
+  const trail = page.locator(".player-trail");
+  await trail.waitFor();
+  const trailPath = await trail.elementHandle();
 
   await stage("shortcut-moving");
   await text("precision", "管道格定位");
@@ -47,11 +50,13 @@ async (page) => {
   await text("precision", "最后确认位置");
   await text("room", "SU_A20");
   assert(await centered() <= 2, "The held shortcut marker moved or disappeared");
+  assert(await trailPath.evaluate(path => path.isConnected), "Travel trail disappeared while waiting inside the pipe");
   await stage("shortcut-emerged");
   await text("precision", "精确定位");
   await text("room", "SU_A35");
   const emerged = await centered();
   assert(emerged <= 2, `Follow lost center after emergence by ${emerged} px`);
+  assert(await trailPath.evaluate(path => path.isConnected), "Travel trail disappeared while entering the destination room");
 
   await settings(true);
   await page.locator("#refresh-rate").selectOption("2");
@@ -59,20 +64,50 @@ async (page) => {
   assert(sockets.some(url => new URL(url).searchParams.get("hz") === "2"), "Refresh preference did not change the WebSocket rate");
   await settings(false);
 
+  const terrainRequests = /\/layers\/(?:\d+\.png|flat\.svg)\?/;
+  const legacyTerrain = async route => {
+    const url = new URL(route.request().url());
+    url.searchParams.delete("palette");
+    const response = await route.fetch({url: url.href});
+    const headers = response.headers();
+    delete headers["x-sluggps-wall-palette"];
+    await route.fulfill({response, headers});
+  };
+  await page.route(terrainRequests, legacyTerrain);
+  const layer = page.locator(".leaflet-terrain-0-pane img");
+  const sampleWall = async (image, point) => {
+    const bitmap = await createImageBitmap(await (await fetch(image.src)).blob());
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext("2d", {willReadFrequently: true});
+    context.drawImage(bitmap, 0, 0);
+    if (point) return [...context.getImageData(...point, 1, 1).data];
+    const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] === 83 && data[i + 1] === 112 && data[i + 2] === 107 && data[i + 3] === 255)
+        return [(i / 4) % canvas.width, Math.floor(i / 4 / canvas.width)];
+    }
+    throw Error("Could not find a light wall pixel on the installed map");
+  };
+  const point = await layer.evaluate(sampleWall, null);
+  const lightLayer = await layer.getAttribute("src");
+  await settings(true);
+  await page.locator("#wall-palette").selectOption("dark-walls");
+  await page.waitForFunction(previous => {
+    const image = document.querySelector(".leaflet-terrain-0-pane img");
+    return image && image.src !== previous;
+  }, lightLayer);
+  assert((await layer.evaluate(sampleWall, point)).join() === "38,67,63,255", "Legacy server left the installed wall light");
+  await page.locator("#spoilers").check();
+  assert(await page.locator("#wall-palette").isDisabled(), "Palette appeared available while exploration filtering hid the terrain");
+  await page.locator("#spoilers").uncheck();
+  await settings(false);
+
   await page.locator("#layer").selectOption("flat");
   const terrain = page.locator(".leaflet-terrain-flat-pane img");
   await terrain.waitFor();
   const imageBody = () => terrain.evaluate(async image => (await fetch(image.src)).text());
-  assert((await imageBody()).includes('<path fill="#53706b"'), "Default flat terrain is missing the light wall color");
-  const light = await terrain.getAttribute("src");
-  await settings(true);
-  await page.locator("#wall-palette").selectOption("dark-walls");
-  await page.waitForFunction(previous => {
-    const image = document.querySelector(".leaflet-terrain-flat-pane img");
-    return image && image.src !== previous;
-  }, light);
-  assert((await imageBody()).includes('<path fill="#233833"'), "The dark wall palette did not change the actual flat terrain");
-  await settings(false);
+  assert((await imageBody()).includes('fill="#233833" d='), "Legacy server left the flat wall light");
+  await page.unroute(terrainRequests, legacyTerrain);
 
   await page.locator("#toggle-sidebar").click();
   await page.locator("#sidebar").waitFor({state:"hidden"});

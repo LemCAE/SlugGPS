@@ -248,3 +248,42 @@ dialog input { padding: 8px; min-height: 42px; }
   .map-head { top: 12px; left: 11px; max-width: calc(100% - 222px); }
   .map-hud :is(#hud-rain, #hud-destination) { display: none; }
 }
+.room-creatures-panel { margin-top: 12px; border-top: 1px solid var(--edge); padding-top: 8px; }
+.room-creatures-toggle { width: 100%; min-height: 30px; padding: 4px 2px; border: 0; background: transparent; text-align: left;
+  font-size: 12px; color: var(--blue); display: flex; align-items: center; gap: 6px; }
+.room-creatures-toggle:hover { background: transparent; border-color: transparent; color: var(--green); }
+.room-creatures-toggle::before { content: "▸"; font-size: 11px; color: var(--muted); transition: transform .12s ease; }
+.room-creatures-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+.room-creatures-list { margin: 6px 0 0; padding-inline-start: 16px; color: var(--muted); font-size: 12px; max-height: 160px; overflow-y: auto; }
+.room-creatures-list li { margin-bottom: 3px; }
+.room-creatures-empty { list-style: none; margin-inline-start: -16px; }
+.live-legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--amber); background: color-mix(in srgb, var(--amber) 35%, var(--ground)); }
+.live-creature-marker, .live-room-badge-wrap { background: none; border: none; }
+.live-creature-face { position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: color-mix(in srgb, var(--ground) 90%, transparent); border: 1.5px solid var(--amber); color: var(--ink);
+  box-shadow: 0 2px 6px #060e0c70; transition: opacity .15s ease; }
+.live-creature-face img { width: 17px; height: 17px; image-rendering: pixelated; object-fit: contain; pointer-events: none; }
+.live-creature-fallback { font: 700 9px/1 var(--mono); color: var(--amber); }
+.live-creature-face.is-abstract { border-style: dashed; border-color: var(--muted); opacity: .76; filter: saturate(.45); }
+.live-creature-face.is-shortcut { border-style: dashed; border-color: var(--blue); }
+.live-creature-face.threat-potential_danger { border-color: #ef9b7a; }
+.live-creature-face.threat-food { border-color: var(--green); }
+.live-creature-face.threat-friendly { border-color: var(--blue); }
+.live-creature-face.is-dead { opacity: .45; filter: grayscale(.6); }
+.live-creature-face.is-stale { opacity: .4; }
+.live-creature-face.is-selected { box-shadow: 0 0 0 2px var(--ink), 0 0 0 5px color-mix(in srgb, var(--amber) 35%, transparent); }
+.live-dead-mark { position: absolute; right: -3px; top: -4px; width: 13px; height: 13px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface); border: 1px solid var(--edge); color: #ef9b7a; font: 700 10px/1 var(--mono); font-style: normal; }
+.live-swarm-count { position: absolute; right: -7px; top: -6px; background: var(--surface); color: var(--amber); border: 1px solid var(--edge);
+  border-radius: 8px; padding: 1px 4px; font: 700 10px/1.1 var(--mono); }
+.live-vel-arrow { position: absolute; left: 50%; top: 50%; width: 28px; height: 12px; margin-left: -14px; margin-top: -6px;
+  display: flex; justify-content: flex-end; align-items: center; color: var(--amber); pointer-events: none; transform-origin: center; }
+.live-vel-arrow svg { transform: translateX(9px); filter: drop-shadow(0 0 2px var(--ground)); }
+.live-creature-name { position: absolute; top: 25px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  padding: 1px 5px; border-radius: 3px; background: var(--ground); border: 1px solid var(--edge); color: var(--ink);
+  font: 600 10px/1.2 var(--sans); pointer-events: none; }
+.live-room-badge { display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 999px;
+  background: var(--ground); border: 1.5px solid var(--amber); color: var(--amber); font: 700 11px/1 var(--mono); box-shadow: 0 2px 6px #060e0c75; }
+.live-room-badge.abstract-only { border-style: dashed; border-color: var(--muted); color: var(--muted); }
+.live-room-popup-list { margin: 0; padding-inline-start: 16px; color: var(--muted); font-size: 12px; }
+.live-room-popup-list li { margin-bottom: 3px; }

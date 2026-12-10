@@ -14,7 +14,7 @@ from server.app.main import Settings, create_app
 from server.app.details import InstalledDetails
 from server.app.maps import InstalledMapProvider
 from tools.discovery import locate_game
-from tools.simulator import snapshot
+from tools.simulator import creature_packets, snapshot
 
 POSITIONS = {
     "initial": ("SU", "SU_A22", "playing"),
@@ -30,6 +30,12 @@ POSITIONS = {
     "shortcut-emerged": ("SU", "SU_A35", "playing"),
     "unknown-room": ("HI", "HI_UNKNOWN", "playing"),
     "unknown-region": ("XX", "XX_UNKNOWN", "playing"),
+    "creatures-su": ("SU", "SU_A20", "playing"),
+    "creatures-su-abstract": ("SU", "SU_A20", "playing"),
+    "creatures-su-dead": ("SU", "SU_A20", "playing"),
+    "creatures-su-pipe": ("SU", "SU_A20", "playing"),
+    "creatures-hi": ("HI", "HI_B04", "playing"),
+    "creatures-legacy": ("SU", "SU_A20", "playing"),
     "stop": None,
 }
 
@@ -49,6 +55,67 @@ def main():
     base = app.router.lifespan_context
     stage = "initial"
     sequence = 0
+    creature_seq = 0
+    creature_frame = 0
+
+    def emit_creatures(udp, target, region_code, room_name, active_stage, tick):
+        nonlocal creature_seq, creature_frame
+        if active_stage == "creatures-legacy":
+            return
+        creature_frame += 1
+        r_pkts = creature_packets(provider, "browser-test", creature_seq + 1, creature_frame,
+                                  region_code, room_name, "playing", tick, scope="realized")
+        a_pkts = creature_packets(provider, "browser-test", creature_seq + 10, creature_frame,
+                                  region_code, room_name, "playing", tick, scope="abstract")
+        if active_stage == "creatures-su":
+            # Put an abstract GreenLizard in SU_A20 too (and one in SU_A35) so single-room comparison shows both.
+            su_a20 = provider.region("white", "SU")["rooms"]["SU_A20"]
+            a_pkts[0]["creatures"].append({
+                "id": "sim-creature-blue-abs", "species": "BlueLizard", "room": "SU_A20", "region": "SU",
+                "width_tiles": su_a20["width"], "height_tiles": su_a20["height"],
+                "tile_x": 14, "tile_y": 14, "alive": True, "realized": False,
+                "in_shortcut": False, "in_den": False, "precision": "tile", "body_size": 1.0,
+            })
+            # Ensure pink lizard stays smoothly inside SU_A20 even if simulator tick shifts.
+        elif active_stage == "creatures-su-abstract":
+            # PinkLizard becomes abstract in SU_A20, GreenLizard becomes realized in SU_A35
+            r_pkts[0]["creatures"] = [c for c in r_pkts[0]["creatures"] if c["id"] != "sim-creature-pink-1"]
+            su_a20 = provider.region("white", "SU")["rooms"]["SU_A20"]
+            su_a35 = provider.region("white", "SU")["rooms"]["SU_A35"]
+            a_pkts[0]["creatures"] = [
+                {"id": "sim-creature-pink-1", "species": "PinkLizard", "room": "SU_A20", "region": "SU",
+                 "width_tiles": su_a20["width"], "height_tiles": su_a20["height"],
+                 "tile_x": 20, "tile_y": 12, "alive": True, "realized": False,
+                 "in_shortcut": False, "in_den": False, "precision": "tile", "body_size": 1.1},
+                {"id": "sim-creature-vulture-abs", "species": "Vulture", "room": "SU_A22", "region": "SU",
+                 "alive": True, "realized": False, "in_shortcut": False, "in_den": True,
+                 "precision": "room", "body_size": 2.2},
+            ]
+            r_pkts[0]["creatures"].append({
+                "id": "sim-creature-green-abs", "species": "GreenLizard", "room": "SU_A35", "region": "SU",
+                "x": 240.0, "y": 180.0, "vx": 35.0, "vy": 0.0,
+                "width_tiles": su_a35["width"], "height_tiles": su_a35["height"],
+                "alive": True, "realized": True, "in_shortcut": False, "in_den": False,
+                "precision": "precise", "body_size": 1.3,
+            })
+        elif active_stage == "creatures-su-dead":
+            for c in r_pkts[0]["creatures"]:
+                if c["id"] == "sim-creature-pink-1":
+                    c["alive"] = False
+                    c["vx"] = 0.0
+                    c["vy"] = 0.0
+            r_pkts[0]["creatures"] = [c for c in r_pkts[0]["creatures"] if c["id"] != "sim-creature-unknown-1"]
+        elif active_stage == "creatures-su-pipe":
+            su_a20 = provider.region("white", "SU")["rooms"]["SU_A20"]
+            for c in r_pkts[0]["creatures"]:
+                if c["id"] == "sim-creature-pink-1":
+                    c.update(in_shortcut=True, precision="tile", x=None, y=None, vx=None, vy=None,
+                             shortcut_tile_x=41, shortcut_tile_y=20,
+                             width_tiles=su_a20["width"], height_tiles=su_a20["height"])
+
+        for pkt in (*r_pkts, *a_pkts):
+            creature_seq = max(creature_seq, pkt["sequence"])
+            udp.sendto(json.dumps(pkt).encode(), target)
 
     @asynccontextmanager
     async def lifespan(application):
@@ -74,6 +141,8 @@ def main():
                                                            shortcut_tile_x=int(x - shortcut_room["x"]),
                                                            shortcut_tile_y=int(y - shortcut_room["y"]))
                             udp.sendto(json.dumps(packet).encode(), target)
+                            if stage.startswith("creatures-"):
+                                emit_creatures(udp, target, active[0], active[1], stage, sequence)
                         await asyncio.sleep(0.1)
 
                 sender = asyncio.create_task(emit())

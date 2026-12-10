@@ -95,6 +95,7 @@ def create_app(provider, settings=Settings()):
         state = sessions.state()
         sample = state["telemetry"]
         if sample is None:
+            state["creatures_state"] = sessions.creatures_state()
             return state
         map_id = map_choice(sample["campaign"], sample["map_variant"])
         state["map_id"] = map_id
@@ -106,14 +107,31 @@ def create_app(provider, settings=Settings()):
             except (OSError, ValueError) as exc:
                 LOG.debug("Map lookup failed for %s/%s: %s", map_id, code, exc)
                 player["mapping"] = {"precision": "unavailable"}
+        creatures_state = sessions.creatures_state()
+        sample_region = (sample["region"] or "").upper()
+        for creature in creatures_state["creatures"]:
+            code = (creature.get("region") or sample_region or "").upper()
+            if not sample_region or code != sample_region:
+                creature["mapping"] = {"precision": "unavailable", "reason": "region_mismatch"}
+                continue
+            try:
+                creature["mapping"] = provider.resolve_creature(map_id, code, creature, sample["game_version"])
+            except (OSError, ValueError) as exc:
+                LOG.debug("Creature map lookup failed for %s/%s: %s", map_id, code, exc)
+                creature["mapping"] = {"precision": "unavailable"}
+        state["creatures_state"] = creatures_state
         return state
 
     @app.get("/api/health")
     async def health():
+        received = sessions.active_received()
+        source = received.packet.source if received else None
+        session_id = received.packet.session_id if received else None
         return {"ok": True, "udp_bind": "127.0.0.1", "udp_port": app.state.udp_port, "map_version": provider.version,
                 "map_count": sum(item["region_count"] > 0 for item in provider.maps()),
                 "accepted": sessions.accepted, "rejected": sessions.rejected,
-                "ignored": sessions.ignored, "connection": sessions.state()["connection"]}
+                "ignored": sessions.ignored, "connection": sessions.state()["connection"],
+                "creatures": sessions.creatures.diagnostics(source, session_id)}
 
     @app.get("/api/state")
     async def state():
@@ -217,7 +235,7 @@ def create_app(provider, settings=Settings()):
         if file is None:
             raise HTTPException(404, "unknown_layer")
         return FileResponse(file, media_type="image/png",
-                            headers={"Cache-Control": "private, max-age=3600"})
+                            headers={"Cache-Control": "private, max-age=3600", "X-SlugGPS-Wall-Palette": palette})
 
     @app.get("/api/maps/{map_id}/regions/{code}/layers/flat.svg")
     def flat_image(map_id: str, code: str, palette: Literal["light-walls", "dark-walls"] = "light-walls"):
@@ -225,7 +243,8 @@ def create_app(provider, settings=Settings()):
         svg = details.flat_image(map_id, code.upper(), palette)
         if svg is None:
             raise HTTPException(404, "unknown_layer")
-        return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "private, max-age=3600"})
+        return Response(svg, media_type="image/svg+xml",
+                        headers={"Cache-Control": "private, max-age=3600", "X-SlugGPS-Wall-Palette": palette})
 
     @app.get("/api/route")
     def route(map_id: str, region: str, start: str, target: str, target_region: str | None = None):
@@ -263,10 +282,13 @@ def create_app(provider, settings=Settings()):
                 event = sessions.changed
                 snapshot = current()
                 sample = snapshot["telemetry"] or {}
-                key = (sample.get("session_id"), sample.get("sequence"), snapshot["connection"])
+                creatures = snapshot.get("creatures_state") or {}
+                key = (sample.get("session_id"), sample.get("sequence"), snapshot["connection"],
+                       creatures.get("available"), creatures.get("connection"), creatures.get("sequence"))
                 timeout = 0.25
                 if key != previous:
                     transition = (key[0], key[2], sample.get("source"), sample.get("status"), sample.get("region"),
+                                  creatures.get("available"), creatures.get("connection"),
                                   tuple((player["id"], player["room"], player["in_shortcut"], player["alive"],
                                          player.get("mapping", {}).get("precision")) for player in sample.get("players", ())))
                     remaining = next_frame - loop.time()

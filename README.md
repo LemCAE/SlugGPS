@@ -60,6 +60,7 @@
 - 右下角「设置」集中管理显示选项。快捷管道、跨房间出口、封闭管道、死路、巢穴等标记都可单独开关。房间内管道虚线默认关闭，可独立开启。生成图层按当前剧情显示计数、Lineage 和可用条件，无可靠坐标的生成信息放在设置窗格的列表里。
 - 当前位置、浏览地图和导航可分别放到地图顶部 HUD，点击即可展开。关闭左栏会保留已选好的 HUD。浏览器保存布局、地图视角和显示偏好。「跟随换房」可选择保持缩放或适配新房间。
 - 设置里的「墙壁明暗」适用于本机分层和平铺地图。「刷新上限」可选 2、5、10、20 或 30 Hz。实际刷新受采集频率限制，Mod 的 `Telemetry.Frequency` 默认 10 Hz，可在 BepInEx 配置中调整。
+- 设置里的「实时生物雷达」默认关闭，与「静态生物生成」完全独立。开启后可分别控制实体化生物、抽象生物、死亡生物、仅当前房间、生物类别、生物名称、运动方向和短时轨迹；左侧「当前位置」下方可折叠查看当前房间的实时生物统计。Mod 侧的 `[Creatures]` 配置支持调整启停、实体化/抽象采集频率（默认 10 Hz / 2 Hz）、房间距离和单帧实体预算。升级 Mod 后可用 `scripts/doctor.ps1` 检查游戏目录中的 `SlugGPS.dll` 是否与最新构建包一致。
 - 地形、管道、巢穴与物品读取游戏安装目录。首次准备原版风格图标可运行 `powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -MapSymbols`，也可以用 `python -m tools.import_map_symbols`。导入完成后同一份缓存供局域网客户端离线使用。
 
 离线地图在第一次浏览时生成本地浏览缓存。`python -m tools.map_cache --prewarm SU HI DS` 可提前处理常用区域。详见 [技术架构](docs/ARCHITECTURE.md)、[坐标说明](docs/COORDINATES.md)、[协议](protocol/README.md)、[上游来源](docs/UPSTREAM.md) 和 [交接](docs/HANDOVER.md)。

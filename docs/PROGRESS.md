@@ -1,5 +1,14 @@
 # 开发进度
 
+## 第三阶段 · 实时生物雷达
+
+- 依据本机 Rain World v1.11.8 `Assembly-CSharp.dll` 反编译结果（保留在 `runtime/research/phase3/`）完成 `CreatureTracker` 与 `Sender` 分片扩展，支持已实体化生物（10 Hz）、当前区域抽象生物（2 Hz）、稳定 `EntityID`、身体主块 `mainBodyChunk` 锚点、快捷管道格、巢穴、速度、变种与可选关系提示，并排除玩家及 Rain Meadow 远端玩家化身。
+- 扩展协议至 `creatures_snapshot`（保留 `protocol_version: 1` 与旧版玩家 `snapshot` 完全兼容），更新 `protocol/telemetry.schema.json`、`protocol/examples.json`、`protocol/README.md` 与 `tools/simulator.py`。
+- 新增 `server/app/creatures.py`（`CreatureStore`），实现会话隔离、有界分片重组、丢片保护、生命周期追踪、坐标投影复用与 `/api/health` 诊断字段。
+- 新增 `web/src/creatures.js`（`LiveCreatureLayer`），默认关闭实时生物雷达并独立于静态巢穴生成图层；支持总览房间数量聚合、细节级 Marker 复用与平滑补间、抽象/死亡/管道/过期样式区分、速度方向箭头、有界不跨房历史轨迹、分类与当前房间过滤及可折叠当前房间统计面板。
+- 36 项 Python 自动化测试全部通过；`.NET` `SlugGPS.dll`（0.2.0）编译 0 警告 0 错误，并通过扩展的 `tests/mod_wire.ps1` 环回分片 UDP 实测。5 组浏览器测试（`browser_creatures.js` 及 `browser_check.js`、`browser_details.js`、`browser_tracking.js`、`browser_flat_hud.js`）全部通过，零页面报错或外部请求。
+- 10/50/100/300 实体基准测量：Mod 序列化分片保持 <= 6,344 B（300 实体 10 包平均 1.8 ms），本地双 WebSocket 端到端中位延迟 1.34 ms–12.40 ms。真实游戏内主线程采样耗时与游戏内联机实测待用户退出当前运行的 `RainWorld.exe`、执行 `scripts/install_mod.ps1` 更新 `0.2.0` DLL 后按清单验收。
+
 ## 追踪与显示设置
 
 - 左栏独立关闭，已选 HUD 排在地图顶部。自动跟随始终围绕玩家标记居中。设置可切换亮墙和暗墙，也可限制每个浏览器的快照刷新频率。

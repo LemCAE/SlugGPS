@@ -1,4 +1,13 @@
-# SlugGPS 0.1.0 交接
+# SlugGPS 0.2.0 交接
+
+## 第三阶段 · 实时生物雷达
+
+- 协议与采集：新增 `creatures_snapshot` 消息与 `mod/src/CreatureTracker.cs`，支持已实体化生物（默认 10 Hz）与当前区域抽象生物（默认 2 Hz）。`Sender` 在保留玩家快照高优先级的同时，按 6,400 字节上限自动分片（最多 32 片）发送生物数据。`SlugNPC`（蛞蝓猫幼崽）作为生物保留；`game.Players` 与 `Slugcat` 玩家实体已过滤，避免与玩家图层重复。
+- 服务端与诊断：`server/app/creatures.py` 实现独立 `CreatureStore`，支持会话与来源隔离、分片乱序重组、单分片丢失不删活生物、状态新鲜度与精确/地形格/房间级精度划分，并在 `/api/health` 暴露接收、拒绝、丢片、超时与截断指标。`tools/doctor.py` 新增游戏目录 `SlugGPS.dll` 哈希比对，可提示旧版 DLL 更新。
+- 前端与交互：`web/src/creatures.js` 实现独立的 `LiveCreatureLayer`（默认关闭，偏好持久化），支持总览房间数量聚合、小生物群浏览折叠、细节级 Marker 复用、同房连续坐标补间、速度方向箭头、有界轨迹、实体弹窗与左侧可折叠「当前房间生物统计」。
+- 验证与证据：36 项 Python 测试通过（[测试日志](../runtime/evidence/phase3-tests.txt)）；`SlugGPS-Remix-0.2.0.zip` 编译 0 警告 0 错误且通过 `tests/mod_wire.ps1`；5 组 Playwright 浏览器测试通过（[浏览器结果](../runtime/evidence/phase3-browser.json)）；性能测量见 [性能样本](../runtime/evidence/phase3-performance.json)。
+- 阶段三截图：[区域生物统计](../runtime/evidence/phase3-region-creature-stats.png) · [单房间实时生物](../runtime/evidence/phase3-room-live-creatures.png) · [实体化与抽象对比](../runtime/evidence/phase3-realized-vs-abstract.png) · [静态与实时图层对比](../runtime/evidence/phase3-static-vs-live.png)。
+- 待用户操作：检测到本机 `RainWorld.exe` 正在运行且游戏目录中仍为旧版 DLL，请退出游戏后执行 `powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1` 安装 `0.2.0` 安装包，并用 `python -m tools.doctor` 确认状态为 `up to date`，随后按 [验收清单](ACCEPTANCE.md) 执行游戏内实测。
 
 ## DLC 地图与蛞蝓猫
 
