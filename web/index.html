@@ -38,7 +38,7 @@
       <section class="browse">
         <div class="section-head"><h2>浏览地图</h2></div>
         <div class="selectors">
-          <label>剧情<select id="campaign"></select></label>
+          <label><span class="campaign-label"><img id="campaign-icon" alt="" hidden>蛞蝓猫剧情</span><select id="campaign"></select></label>
           <label>区域<select id="region"></select></label>
         </div>
         <form id="search-form" role="search">
@@ -62,7 +62,7 @@
       <div id="map"></div>
       <div class="place" aria-live="polite">
         <div class="place-name"><span id="region-code">—</span><h1 id="region-name">地图</h1></div>
-        <p><span id="region-en"></span><span id="detail-indicator"></span></p>
+        <p><span id="region-en"></span><span id="detail-indicator"></span><span id="map-source" hidden>社区预览</span></p>
       </div>
       <div class="map-controls" aria-label="地图工具">
         <div class="control-stack">

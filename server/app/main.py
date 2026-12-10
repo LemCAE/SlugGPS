@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 from tools.discovery import locate_game
-from .details import InstalledDetails, SAFE_SYMBOL
+from .details import InstalledDetails, SAFE_SYMBOL, preview_den
 from .live import Receiver, Sessions
 from .maps import InstalledMapProvider, find_region_route, map_choice
 
@@ -110,7 +110,8 @@ def create_app(provider, settings=Settings()):
     @app.get("/api/health")
     async def health():
         return {"ok": True, "udp_bind": "127.0.0.1", "udp_port": app.state.udp_port, "map_version": provider.version,
-                "map_count": len(provider.catalog), "accepted": sessions.accepted, "rejected": sessions.rejected,
+                "map_count": sum(item["region_count"] > 0 for item in provider.maps()),
+                "accepted": sessions.accepted, "rejected": sessions.rejected,
                 "ignored": sessions.ignored, "connection": sessions.state()["connection"]}
 
     @app.get("/api/state")
@@ -181,9 +182,12 @@ def create_app(provider, settings=Settings()):
             result[name] = value
         payload = {"region": code, "map_id": map_id, "view": view, "rooms": result}
         if view == "detail":
-            _, _, spawns = details.world(map_id, code)
-            payload["offscreen"] = [{"den": index, "entries": entries}
-                                     for index, entries in spawns.get("OFFSCREEN", {}).items()]
+            if region["source"] == "community_preview":
+                payload["offscreen"] = [preview_den(den) for den in region["preview_offscreen"]]
+            else:
+                _, _, spawns = details.world(map_id, code)
+                payload["offscreen"] = [{"den": index, "entries": entries}
+                                         for index, entries in spawns.get("OFFSCREEN", {}).items()]
         return payload
 
     @app.get("/api/map-symbols")
@@ -218,8 +222,10 @@ def create_app(provider, settings=Settings()):
     def route(map_id: str, region: str, start: str, target: str, target_region: str | None = None):
         start_region = region.upper()
         target_region = start_region if target == "@shelter" else (target_region or start_region).upper()
-        get_region(map_id, start_region)
-        get_region(map_id, target_region)
+        start_data = get_region(map_id, start_region)
+        target_data = get_region(map_id, target_region)
+        if any(data["source"] == "community_preview" for data in (start_data, target_data)):
+            raise HTTPException(409, "community_preview_no_route")
         try:
             return find_region_route(provider, map_id, start_region, start.upper(), target_region,
                                      target if target == "@shelter" else target.upper())
@@ -302,7 +308,7 @@ def main():
     except (OSError, ValueError, AttributeError) as exc:
         parser.error(str(exc))
     print(f"SlugGPS  http://{bind}:{port}", flush=True)
-    if not provider.catalog:
+    if not any(profile["region_count"] for profile in provider.maps()):
         print("Rain World maps unavailable. Set game_directory in runtime/config.json.", flush=True)
     simulator = None
     try:

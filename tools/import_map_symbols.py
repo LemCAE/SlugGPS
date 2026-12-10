@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 from PIL import Image
+from server.app.watcher import SOURCE as WATCHER_SOURCE
 
 SOURCE = "https://rain-world-downpour-map.github.io/"
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,10 +26,14 @@ ROOM_SYMBOLS = {
     "shelter": "Shelter_icon", "ancient_shelter": "AncientShelter_icon", "gate": "Gate_icon",
     "swarm": "SwarmRoom_icon", "toll": "ScavOutpost_icon", "merchant": "ScavTrader_icon",
 }
+WATCHER_CREATURES = ("BasiliskLizard", "BigMoth", "BlizzardLizard", "DrillCrab", "Frog", "IndigoLizard", "MothGrub",
+                     "PeachLizard", "Rat", "Rattler", "ScavengerDisciple", "ScavengerTemplar", "SmallMoth", "ZoopLizard")
+WATCHER_ICONS = {f"Watcher_{name}": f"resources/icons/{name.lower()}.png" for name in WATCHER_CREATURES}
+WATCHER_ICONS.update(Watcher_portrait="resources/slugcats/watcher.png", Watcher_rift="resources/warp/unknown.png")
 
 
-def fetch(path, limit):
-    with urlopen(SOURCE + path, timeout=12) as response:
+def fetch(path, limit, source=SOURCE):
+    with urlopen(source + path, timeout=12) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
         raise ValueError(f"Unexpectedly large map resource: {path}")
@@ -44,6 +49,8 @@ def import_symbols(cache):
             raise ValueError(f"Upstream symbol mapping missing: {name}")
         tables[category] = dict(ENTRY.findall(match[1]))
     tables["room_tags"] = ROOM_SYMBOLS
+    tables["symbols"].update({name: f"Watcher_{name}" for name in WATCHER_CREATURES})
+    tables["symbols"].update(watcher="Watcher_portrait", WatcherRift="Watcher_rift")
     required = set().union(*(mapping.values() for mapping in tables.values()))
     required = {name for name in required if ICON_NAME.fullmatch(name)}
     cache.mkdir(parents=True, exist_ok=True)
@@ -51,7 +58,12 @@ def import_symbols(cache):
     def import_one(name):
         file = cache / (name + ".png")
         try:
-            data = file.read_bytes() if file.is_file() else fetch("resources/icons/" + name + ".png", 120_000)
+            if file.is_file():
+                data = file.read_bytes()
+            elif name in WATCHER_ICONS:
+                data = fetch(WATCHER_ICONS[name], 120_000, WATCHER_SOURCE)
+            else:
+                data = fetch(f"resources/icons/{name}.png", 120_000)
             with Image.open(BytesIO(data)) as image:
                 if image.format != "PNG" or max(image.size) > 512:
                     raise ValueError("Unexpected icon format or dimensions")
@@ -74,6 +86,7 @@ def import_symbols(cache):
         raise ValueError("No usable Downpour map symbol images were returned")
     metadata = {
         "source": SOURCE,
+        "watcher_source": WATCHER_SOURCE,
         "source_metadata_sha256": sha256(script).hexdigest(),
         "files": available,
         **{group: {key: name for key, name in icons.items() if name in available}

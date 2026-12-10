@@ -8,15 +8,8 @@ import re
 from PIL import Image
 
 from tools.discovery import ASSETS
-
-BASE = {"white": "White", "yellow": "Yellow", "red": "Red", "night": "Night"}
-DLC = {"gourmand": "Gourmand", "artificer": "Artificer", "rivulet": "Rivulet",
-       "spear": "Spear", "saint": "Saint", "inv": "Inv"}
-CAMPAIGN_LABELS = {
-    "white": "求生者", "yellow": "僧侣", "red": "猎手", "night": "夜猫",
-    "gourmand": "饕餮", "artificer": "工匠", "rivulet": "溪流",
-    "spear": "矛大师", "saint": "圣徒", "inv": "Inv",
-}
+from .campaigns import BASE, DLC, WATCHER, SLUGCATS, canonical_campaign, map_choice, region_groups
+from .watcher import WatcherArchive
 REGION_LABELS = {
     "SU": "郊区", "HI": "工业区", "DS": "排水系统", "CC": "烟囱天篷",
     "GW": "垃圾堆", "SI": "空中群岛", "SH": "阴影城堡", "SL": "海岸线",
@@ -34,20 +27,12 @@ def read(path):
     return path.read_text(encoding="utf-8-sig", errors="replace")
 
 
-def map_choice(campaign, variant=None):
-    if not campaign:
-        return None
-    campaign = campaign.casefold()
-    if campaign in DLC or (campaign in BASE and variant == "downpour"):
-        return f"downpour-{campaign}"
-    return campaign if campaign in BASE else None
-
-
 def campaign_matches(selector, campaign):
     names = selector.lower().strip()
     excludes = names.startswith(("x-", "!"))
     names = names.removeprefix("x-").removeprefix("!")
-    included = campaign in (LEGACY_CAMPAIGNS.get(name, name) for name in re.split(r"\s*,\s*", names))
+    included = canonical_campaign(campaign) in (canonical_campaign(LEGACY_CAMPAIGNS.get(name, name))
+                                                for name in re.split(r"\s*,\s*", names))
     return included != excludes
 
 
@@ -114,7 +99,9 @@ class InstalledMapProvider:
         self.cache = cache
         self.base = game / ASSETS / "world" if game else None
         self.dlc = game / ASSETS / "mods/moreslugcats/world" if game else None
+        self.watcher = game / ASSETS / "mods/watcher/world" if game else None
         self.merged = game / ASSETS / "mergedmods/world" if game else None
+        self.watcher_archive = WatcherArchive(cache.parent / "watcher-preview")
         version = game / ASSETS / "GameVersion.txt" if game else None
         self.version = read(version).strip() if version and version.is_file() else None
         self.catalog = {}
@@ -122,21 +109,26 @@ class InstalledMapProvider:
             self.catalog = self._index()
 
     def _index(self):
-        base_codes = {p.name for p in self.base.iterdir() if p.is_dir() and re.fullmatch("[a-z0-9]{2,4}", p.name)}
-        dlc_codes = (
-            {p.name for p in self.dlc.iterdir() if p.is_dir() and re.fullmatch("[a-z0-9]{2,4}", p.name)}
-            if self.dlc.is_dir() else set()
+        def codes(root):
+            return ({p.name for p in root.iterdir() if p.is_dir() and re.fullmatch("[a-z0-9]{2,4}", p.name)}
+                    if root.is_dir() else set())
+
+        variants = (
+            ("", BASE, codes(self.base), [self.base], [self.base]),
+            ("downpour-", BASE | DLC, codes(self.base) | codes(self.dlc) if self.dlc.is_dir() else set(),
+             [self.dlc, self.base], [self.merged, self.dlc, self.base]),
+            ("", WATCHER, codes(self.watcher) | codes(self.merged) | codes(self.base),
+             [self.watcher, self.merged, self.base], [self.watcher, self.merged, self.base]),
         )
         entries = {}
-        for prefix, campaigns, codes in (("", BASE, base_codes), ("downpour-", BASE | DLC, base_codes | dlc_codes)):
-            if prefix and not dlc_codes:
-                continue
-            for campaign, code in ((campaign, code) for campaign in campaigns for code in sorted(codes)):
-                layers = [self.dlc, self.base] if prefix else [self.base]
+        for prefix, campaigns, candidates, layers, world_roots in variants:
+            for campaign, code in ((campaign, code) for campaign in campaigns for code in sorted(candidates)):
                 bundle = None
+                specific = ("-inv", "-sofanthiel") if campaign == "inv" else (f"-{campaign}",)
                 for root in layers:
+                    suffixes = specific if campaign == "watcher" and root != self.watcher else (*specific, "")
                     directory = root / code
-                    for suffix in (f"-{campaign}", ""):
+                    for suffix in suffixes:
                         files = (directory / f"map_{code}{suffix}.png",
                                  directory / f"map_image_{code}{suffix}.txt",
                                  directory / f"map_{code}{suffix}.txt")
@@ -147,12 +139,11 @@ class InstalledMapProvider:
                         break
                 if not bundle:
                     continue
-                world_roots = [self.merged, self.dlc, self.base] if prefix else [self.base]
                 world = next((p for root in world_roots if (p := root / code / f"world_{code}.txt").is_file()), None)
                 if not world:
                     continue
                 english_path = next(
-                    (p for root in layers for suffix in (f"-{campaign}", "")
+                    (p for root in layers for suffix in (*specific, "")
                      if (p := root / code / f"displayname{suffix}.txt").is_file()), None
                 )
                 entries.setdefault(prefix + campaign, {})[code.upper()] = (
@@ -161,18 +152,30 @@ class InstalledMapProvider:
         return entries
 
     def maps(self):
-        return [
-            {"id": key, "campaign": key.split("-")[-1], "variant": "downpour" if "-" in key else "base",
-             "name": CAMPAIGN_LABELS[key.split("-")[-1]], "region_count": len(regions)}
-            for key, regions in self.catalog.items()
-        ]
+        entries = []
+        for key in dict.fromkeys([*self.catalog, "watcher"]):
+            campaign = key.split("-")[-1]
+            label, english, icon, mode = SLUGCATS[campaign]
+            regions = self.regions(key)
+            native = len(self.catalog.get(key, {}))
+            entries.append({"id": key, "campaign": campaign,
+                            "variant": "watcher" if key == "watcher" else "downpour" if "-" in key else "base",
+                            "name": label, "english": english, "icon": icon, "mode": mode,
+                            "region_count": len(regions), "native_region_count": native})
+        return entries
 
     def regions(self, map_id):
-        records = self.catalog.get(map_id)
-        if records is None:
+        installed = self.catalog.get(map_id)
+        if installed is None and map_id != "watcher":
             return None
-        return [{"id": key, "name": REGION_LABELS.get(key, entry[-1]), "english": entry[-1]}
-                for key, entry in records.items()]
+        installed = installed or {}
+        records = dict(self.watcher_archive.regions) if map_id == "watcher" else {}
+        records.update({code: entry[-1] for code, entry in installed.items()})
+        story, optional = region_groups(map_id)
+        return [{"id": key, "name": REGION_LABELS.get(key, records[key]), "english": records[key],
+                 "role": "story" if key in story else "optional" if key in optional else "other",
+                 "source": "installed_game" if key in installed else "community_preview"}
+                for key in dict.fromkeys([*story, *optional, *sorted(records)]) if key in records]
 
     def files(self, map_id, code):
         return self.catalog.get(map_id, {}).get(code)
@@ -181,7 +184,7 @@ class InstalledMapProvider:
     def region(self, map_id, code):
         files = self.files(map_id, code)
         if files is None:
-            return None
+            return self.watcher_archive.load(code) if map_id == "watcher" else None
         atlas, rect_file, layout_file, world, english = files
         with Image.open(atlas) as image:
             width, total_height = image.size
@@ -302,7 +305,8 @@ class InstalledMapProvider:
         if not room:
             return {"precision": "unavailable"}
         exact = (
-            game_version == self.version and player.realized is True and player.in_shortcut is False
+            region["source"] == "installed_game" and self.version is not None and game_version == self.version
+            and player.realized is True and player.in_shortcut is False
             and (room["width"], room["height"]) == (player.width_tiles, player.height_tiles)
             and player.x is not None and 0 <= player.x <= room["width"] * 20
             and player.y is not None and 0 <= player.y <= room["height"] * 20
@@ -377,7 +381,8 @@ def find_region_route(provider, map_id, start_region, start, target_region, targ
             if other not in regions:
                 regions[other] = provider.region(map_id, other)
             other_data = regions[other]
-            if other_data and other_data["rooms"].get(room, {}).get("poi") == "gate":
+            if (other_data and other_data.get("source") != "community_preview"
+                    and other_data["rooms"].get(room, {}).get("poi") == "gate"):
                 choices.append(((other, room), {"target": room, "exit": None,
                                                 "one_way": None, "availability": "region_gate"}))
         for step, edge in choices:

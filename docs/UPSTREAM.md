@@ -12,12 +12,14 @@
 | [NobleCat57 地图](https://github.com/NobleCat57/NobleCat57.github.io) | `54df70e8c16030b2a8a89b2933fef2f0ef6f2d46` | CC0-1.0 | 检查剧情映射和远程数据位置，与扩展 Downpour 地图同一提交。它包含更细的放置物信息，项目保留游戏原生地图与核心 POI。 |
 | [扩展 Downpour 地图](https://github.com/Rain-World-Downpour-Map/rain-world-downpour-map.github.io) | `54df70e8c16030b2a8a89b2933fef2f0ef6f2d46` | CC0-1.0 | 检查 `map.html` 的 `region.json`、各剧情相机瓦片和对象图层。其数据适配面向较早游戏布局，当前采用本机 Downpour atlas 与世界文件。 |
 | [简体中文地图](https://github.com/rain-world-map-sc/rain-world-map-sc.github.io) | `029846b29f9921d70412eeb811377d136e5d0598` | MIT | 检查 `map.html`、`rw-map.html` 与资源定位。该组织的 [generationPlus](https://github.com/rain-world-map-sc/generationPlus) 在检查时与原生成器同一提交。SlugGPS 界面和中英文 ID 对照独立维护。 |
-| [Watcher 地图](https://github.com/alduris/watcher-map) | `dc52c15a632dd2ee45b55bf717dd005ae1e9fa80` | 未找到明确授权文件 | 检查 `regions.json`、`slugcats/{region}/Watcher/region.json`、瓦片与 `warppoint_features` / `warpdest_features`。目录约 92,277 个文件。Watcher 的传送图需要独立 provider 和校准，未纳入当前版本。 |
+| [Watcher 地图](https://github.com/alduris/watcher-map) | `dc52c15a632dd2ee45b55bf717dd005ae1e9fa80` | 未找到明确授权文件 | 可选导入器读取 `regions.json` 和 `slugcats/{region}/Watcher/region.json`，在本机缓存房间、轮廓、连接、标签、裂隙和生成点。选定的守望者、生物和裂隙图标也只保存在本机缓存。 |
 | [Leaflet](https://github.com/Leaflet/Leaflet) | `d15112c9e8ac339f0f74f563959d0423d291308d`（1.9.4） | BSD-2-Clause | 使用该发行版的 JS、CSS、图标和许可证，网页可离线运行。 |
 
 原版站点的瓦片与 GeoJSON 在 [rain-world-map/vanilla](https://github.com/rain-world-map/vanilla/tree/6bf584f4452e3a630e3fb8156055630d8c19af39) 和 [rain-world-map/msc](https://github.com/rain-world-map/msc/tree/2c54f21e98deca6e80767c83317ba101432daad8)，按 `{campaign}/{region}/region.json` 组织，同目录下为 `{z}/{x}_{y}.png`。扩展前端与中文地图还引用 [NobleCat57 的 vanilla-1.9.07b](https://github.com/NobleCat57/vanilla-1.9.07b) 与 [msc-1.9.07b](https://github.com/NobleCat57/msc-1.9.07b)。公开前端的代码许可不延伸为游戏美术的再分发授权。
 
 实际运行数据来自 Steam app 312520 的 `RainWorld_Data/StreamingAssets`。原版 `world` 目录含 12 张区域 atlas（约 0.53 MiB），Downpour 的 `mods/moreslugcats/world` 含 34 张（约 2.19 MiB，包含剧情变体）。解析同名 `map_image_*.txt`、`map_*.txt` 与 `world_*.txt`。Downpour 优先使用同一目录中的匹配 atlas 与元数据，房间的世界连接优先取本地 `mergedmods`。本机仅安装了 Watcher 的 Remix 占位目录，Steam 清单未列出 Watcher depot。
+
+剧情与可选区域来自本机 1.11.8 的 `SlugcatStats.SlugcatStoryRegions` 和 `SlugcatStats.OptionalRegions`。Watcher 社区预览以该数据源的区域坐标统一绘制轮廓、连接、标签和裂隙，仅在房间 ID 匹配时显示房间级定位。传送目的地取 `warppoint_features` 的显式字段。导入器仅在手动运行时联网，瓦片和社区前端代码均未纳入项目。
 
 ## 房间细节对照
 

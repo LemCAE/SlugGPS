@@ -131,7 +131,7 @@ class MapTests(unittest.TestCase):
         self.assertEqual(self.provider.resolve("white", "XX", player, "fixture-version")["precision"], "unavailable")
         unknown = player.model_copy(update={"room": "UNKNOWN"})
         self.assertEqual(self.provider.resolve("white", "SU", unknown, "fixture-version")["precision"], "unavailable")
-        self.assertIsNone(map_choice("Watcher"))
+        self.assertEqual(map_choice("Watcher"), "watcher")
         self.assertEqual(map_choice("White", "downpour"), "downpour-white")
 
     def test_navigation_respects_direction_and_returns_exit(self):

@@ -331,7 +331,7 @@ export class DetailLayer {
     if (!entries.length) return;
     const popup = element("section", null, "detail-popup spawn-popup");
     popup.append(element("strong", `${room.id} · 巢穴 ${den.den}`),
-      element("p", "剧情静态生成配置 · 地形格 (" + den.tile.join(", ") + ")"));
+      element("p", den.tile ? `剧情静态生成配置 · 地形格 (${den.tile.join(", ")})` : "剧情静态生成配置 · 社区地图"));
     let icon = null;
     let count = 0;
     for (const entry of entries) {

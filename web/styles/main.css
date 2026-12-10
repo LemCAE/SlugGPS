@@ -116,6 +116,10 @@ h1 { font-weight: 700; font-size: clamp(20px, 2.2vw, 31px); line-height: 1.25; }
 .leaflet-tooltip::before { display: none; }
 .place p { display: flex; gap: 8px; align-items: center; }
 #detail-indicator { padding-left: 8px; border-left: 1px solid var(--edge); }
+#map-source { color: var(--amber); white-space: nowrap; }
+.symbol-rift .symbol-text { color: var(--amber); border-color: var(--amber); }
+.campaign-label { display: flex; align-items: center; gap: 5px; }
+#campaign-icon { width: 14px; height: 14px; object-fit: contain; image-rendering: pixelated; }
 #focus-room { font-size: 12px; }
 .legend img, .symbol-face img { image-rendering: pixelated; object-fit: contain; }
 .legend img { width: 14px; height: 14px; }

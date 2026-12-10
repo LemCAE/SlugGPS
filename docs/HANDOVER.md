@@ -1,5 +1,12 @@
 # SlugGPS 0.1.0 交接
 
+## DLC 地图与蛞蝓猫
+
+- 按 1.11.8 的故事与可选区域列表整理剧情选择器。游戏发送的 `Sofanthiel`、`Watcher` 等 ID 可直接识别。
+- 守望者优先使用匹配的本机资源，也可用 `python -m tools.import_watcher_map` 准备社区预览。预览缓存位于 `runtime/watcher-preview`，重启服务后可离线浏览。已检查 35 个区域的数据解析，预览包括轮廓、裂隙和静态生物生成。
+- 本机尚无守望者 atlas。原生资源优先级及坐标精度限制通过测试夹具验证，仍待在真实 DLC 中核验定位。社区预览按房间定位，裂隙可查看已标记目的地。
+- 26 项 Python 测试通过。1280 × 800 浏览器验收确认圣徒 HR 的选区与跨剧情记忆，以及守望者 WAUA 的裂隙目标和 `WAUA_B04B` 巢穴 4 的两只 SmallMoth。[裂隙截图](../runtime/evidence/dlc-watcher-preview.png) · [静态生成截图](../runtime/evidence/dlc-watcher-spawns.png)
+
 ## 第二阶段地图增强
 
 [SU 区域总览](../runtime/evidence/phase2-su-overview.png) · [SU_A20 房间细节](../runtime/evidence/phase2-su-room.png) · [SU_A20 生物生成](../runtime/evidence/phase2-su-spawns.png) · [HI 房间交叉检查](../runtime/evidence/phase2-hi-room.png)
@@ -29,7 +36,7 @@
 | 导航 | 支持最近庇护所、指定房间与业力门、偏离后重算，以及两区均存在的门连接。实测 SU_A22 到 HI_B04 可经 GATE_SU_HI 生成路线。实际门状态待在游戏内确认。 |
 | Rain Meadow | 已核对本机 0.1.16.3 的所有者字段，代码可选读取。尚需实测本地角色身份。默认不发同伴位置。 |
 | 启动与部署 | setup、启动、诊断与地图预热已执行。安装、覆盖更新、卸载脚本已在项目内的替身目录验证，并保留用户额外文件。 |
-| 扩展 | Watcher、第三方区域、游戏内已探索状态、跨浏览器持久探索和书签暂未实现。 |
+| 扩展 | 第三方区域、游戏内已探索状态、跨浏览器持久探索和书签暂未实现。 |
 
 ## 产物
 

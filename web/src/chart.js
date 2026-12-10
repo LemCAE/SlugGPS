@@ -114,9 +114,9 @@ export class Chart {
     return image;
   }
 
-  paint(layer, showPoi, visibleRooms, activeDepth, showConnections, roomSymbols) {
+  paint(layer, showPoi, visibleRooms, activeDepth, showConnections, roomSymbols, preview) {
     if (!this.data) return;
-    const {rooms, connections} = this.data;
+    const {rooms, connections, preview_links, rifts} = this.data;
     const accept = (room) => room && (layer === "all" || +layer === room.layer)
       && (!visibleRooms || visibleRooms.has(room.id));
     const interactive = Object.values(rooms).filter(accept);
@@ -128,8 +128,16 @@ export class Chart {
     this.painted = new Set(interactive.map((room) => room.id));
     for (const [index, pane] of this.panels.entries()) pane.style.zIndex = index === activeDepth ? 235 : 230 + index;
     this.images.forEach((entry) => this.toggleImage(entry, layer, visibleRooms, activeDepth));
+    const connectionStyle = {color: ink("--muted"), opacity: 0.42, weight: 1, dashArray: "3 5", interactive: false};
+    if (showConnections && !visibleRooms && (layer === "all" || +layer === 0) && preview_links?.length) {
+      L.polyline(preview_links, connectionStyle).addTo(this.paths);
+    }
     const seen = new Set();
     for (const room of interactive) {
+      if (preview.geometry && room.preview_lines?.length) {
+        L.polyline(room.preview_lines, {color: ink("--ink"), opacity: .77, weight: 1.25, interactive: false})
+          .addTo(this.paths);
+      }
       for (const edge of showConnections ? connections[room.id] : []) {
         const other = rooms[edge.target];
         if (!accept(other)) continue;
@@ -137,9 +145,7 @@ export class Chart {
         if (seen.has(key)) continue;
         seen.add(key);
         const reverse = connections[other.id].find((candidate) => candidate.target === room.id);
-        L.polyline([edge.exit || midpoint(room), reverse?.exit || midpoint(other)], {
-          color: ink("--muted"), opacity: 0.42, weight: 1, dashArray: "3 5", interactive: false
-        }).addTo(this.paths);
+        L.polyline([edge.exit || midpoint(room), reverse?.exit || midpoint(other)], connectionStyle).addTo(this.paths);
       }
       const hit = L.rectangle(roomBounds(room), {weight: visibleRooms ? 1 : 0, color: ink("--muted"), opacity: .55,
         fillColor: ink("--edge"), fillOpacity: visibleRooms ? 0.42 : 0.02, bubblingMouseEvents: false});
@@ -155,9 +161,26 @@ export class Chart {
         this.onFocus(room.id);
       }).addTo(this.rooms);
       if (showPoi && room.poi) {
-        const entry = connections[room.id].find(edge => edge.exit)?.exit;
+        const entry = room.poi_point ?? connections[room.id].find(edge => edge.exit)?.exit;
         if (entry) L.marker(entry, {icon: mapIcon(roomSymbols?.[room.poi], room.poi === "shelter" ? "庇护" : "业力", "symbol-poi"),
           title: room.id, alt: room.id, zIndexOffset: 20}).on("click", () => this.onRoom(room.id)).addTo(this.poi);
+      }
+    }
+    if (preview.rifts) {
+      for (const rift of rifts ?? []) {
+        if (!this.painted.has(rift.room)) continue;
+        const marker = L.marker(rift.point, {icon: mapIcon(preview.riftSymbol, "裂", "symbol-rift"),
+          title: `裂隙 · ${rift.room}`, alt: `裂隙 · ${rift.room}`, zIndexOffset: 25});
+        marker.bindPopup(() => {
+          const content = document.createElement("div");
+          const label = document.createElement("strong");
+          const target = document.createElement("p");
+          label.textContent = `裂隙 · ${rift.room}`;
+          const known = [rift.target_region, rift.target_room].filter(Boolean).join(" · ");
+          target.textContent = known && !visibleRooms ? `目的地 ${known}` : "地图未标注可显示的目的地";
+          content.append(label, target);
+          return content;
+        }).addTo(this.poi);
       }
     }
     this.activeRoom = null;

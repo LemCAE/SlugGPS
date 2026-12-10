@@ -27,10 +27,10 @@ SPECIES = {
     "insect": set("centipede smallcentipede redcentipede centiwing dropbug eggbug firebug bigspider "
                   "spitterspider smallspider spider mother spider bigneedleworm smallneedleworm lanternmouse "
                   "yeek stowaway".split()),
-    "flying": set("vulture kingvulture mirosvulture cicadaa cicadab fly batfly needleworm inspector".split()),
+    "flying": set("vulture kingvulture mirosvulture cicadaa cicadab fly batfly needleworm inspector smallmoth bigmoth".split()),
     "aquatic": set("leech sealeech jungleleech snail jetfish leviathan bigjellyfish aquapede "
                    "garbageworm waterglowworm".split()),
-    "scavenger": set("scavenger elitescavenger scavengerelite scavengerking kingscavenger".split()),
+    "scavenger": set("scavenger elitescavenger scavengerelite scavengerking kingscavenger scavengerdisciple scavengertemplar".split()),
 }
 
 
@@ -57,6 +57,23 @@ def conditions(attrs):
     keys = re.split(r"[,;\s]+", attrs.lower())
     return {"night": "night" in keys, "precycle": any(key in ("precycle", "pre_cycle") for key in keys),
             "attributes": attrs or None}
+
+
+def preview_den(den):
+    def creature_entry(name, attrs):
+        name = name or "NONE"
+        return {"creature": name, "group": group_species(name), **conditions((attrs or "").strip("{}"))}
+
+    entries = []
+    for source in den["raw_spawns"]:
+        entry = {**creature_entry(source["creature"], source.get("spawn_data")), "count": source["amount"]}
+        if source.get("is_lineage") and source.get("lineage"):
+            entry["lineage"] = [
+                {**creature_entry(name, attrs), "chance": float(chance)} for name, chance, attrs in
+                zip(source["lineage"], source["lineage_probs"], source["lineage_data"])
+            ]
+        entries.append(entry)
+    return {**{key: den[key] for key in ("den", "point") if key in den}, "entries": entries}
 
 
 @lru_cache(maxsize=24)
@@ -193,7 +210,8 @@ class InstalledDetails:
         if not self.maps.game:
             return None
         assets = self.maps.game / ASSETS
-        roots = (assets / "mergedmods", assets / "mods/moreslugcats", assets) if map_id.startswith("downpour-") else (assets,)
+        variant = "watcher" if map_id == "watcher" else "moreslugcats" if map_id.startswith("downpour-") else None
+        roots = (assets / "mergedmods", assets / "mods" / variant, assets) if variant else (assets,)
         key = room.lower()
         folders = [f"world/{key.split('_')[0]}-rooms", "world/gates", "world/gates/gate_shelters",
                    "world/gate shelters", "levels"]
@@ -226,7 +244,7 @@ class InstalledDetails:
         if gate and code in gate.groups():
             other = gate[2] if gate[1] == code else gate[1]
             region = self.maps.region(map_id, other)
-            if region and name in region["rooms"]:
+            if region and region["source"] == "installed_game" and name in region["rooms"]:
                 remote_fields = self.world(map_id, other)[0].get(name, ([], None))[0]
                 if index < len(remote_fields) and remote_fields[index] in region["rooms"]:
                     return {"room": name, "region": other, "point": chart_tile(region["rooms"][name], endpoint),
@@ -237,6 +255,10 @@ class InstalledDetails:
     def room_detail(self, map_id, code, name):
         region = self.maps.region(map_id, code)
         room = region["rooms"][name]
+        if region["source"] == "community_preview":
+            return {"available": True, "tags": room.get("preview_tags", []), "anchor": room.get("poi_point"),
+                    "geometry": None, "markers": [], "objects": [], "unmapped_spawns": [],
+                    "spawns": [preview_den(den) for den in room.get("preview_spawns", [])]}
         links, world_tags, spawns = self.world(map_id, code)
         tags = world_tags.get(name, [])
         path = self.room_path(map_id, name, ("",))

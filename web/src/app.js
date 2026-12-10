@@ -18,6 +18,8 @@ const save = (key, value) => {
 const statusNames = {loading: "载入中", playing: "游戏中", paused: "已暂停", menu: "主菜单", ended: "已结束"};
 const gameModes = {story: "剧情", meadow: "Rain Meadow", arena: "竞技场", other: "其他模式"};
 const precisionNames = {position: "精确定位", room: "房间级定位", unavailable: "地图不支持"};
+const expansions = {base: "原版", downpour: "倾盆大雨 · Downpour", watcher: "守望者 · The Watcher"};
+const regionRoles = {story: "剧情区域", optional: "可选区域", other: "其他可浏览区域"};
 const chart = new Chart(setDestination, () => setFollow(false), focusSelected);
 let token = "";
 try { token = sessionStorage.getItem("sluggps.token") || ""; } catch { /* storage optional */ }
@@ -95,8 +97,19 @@ chart.map.on("moveend zoomend resize", () => {
   saveViewTimer = setTimeout(() => save("mapViews", savedViews), 180);
 });
 
-function options(select, list, label) {
-  select.replaceChildren(...list.map((item) => new Option(label(item), item.id)));
+function options(select, list, label, group) {
+  const groups = new Map();
+  select.replaceChildren();
+  for (const item of list) {
+    const heading = group?.(item);
+    if (heading && !groups.has(heading)) {
+      const parent = document.createElement("optgroup");
+      parent.label = heading;
+      groups.set(heading, parent);
+      select.append(parent);
+    }
+    (groups.get(heading) ?? select).append(new Option(label(item), item.id));
+  }
   select.disabled = !list.length;
 }
 
@@ -156,9 +169,13 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
   selection = {map: mapId, region: code};
   drawn = "";
   $("campaign").value = mapId ?? "";
+  const portrait = symbols.symbols?.[mapList.find(item => item.id === mapId)?.icon];
+  if (portrait) $("campaign-icon").src = `/map-symbols/${portrait}.png?v=trim1`;
+  $("campaign-icon").hidden = !portrait;
   setText("region-code", code || "—");
   setText("region-name", "地图");
   setText("region-en", "");
+  $("map-source").hidden = true;
   showMessage(mapId && code ? "正在读取区域地图…" : "此剧情暂时没有可用的地图");
   try {
     if (!mapId) {
@@ -168,21 +185,23 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
     }
     regions = await getJson(`/api/maps/${mapId}/regions`, signal);
     if (signal.aborted) return;
-    options($("region"), regions, (item) => `${item.id}  ${item.name}`);
-    if (!code) code = regions.find((item) => item.id === "SU")?.id ?? regions[0]?.id;
+    options($("region"), regions, (item) => `${item.id}  ${item.name}`, (item) => regionRoles[item.role]);
+    if (!code) code = regions.find((item) => item.role === "story")?.id ?? regions[0]?.id;
     selection.region = code;
     $("region").value = code ?? "";
     const name = regions.find((item) => item.id === code);
     setText("region-code", code || "—");
     setText("region-name", name?.name || "地图");
-    setText("region-en", name?.english || "");
+    setText("region-en", name?.english === name?.name ? "" : name?.english || "");
     if (!code || !name) {
       chart.clear();
-      showMessage(`区域 ${code ?? "—"} 暂无地图资源`);
+      showMessage(mapId === "watcher" && !regions.length ? "守望者地图尚未载入。请安装 DLC 或按 README 导入社区预览。"
+        : `区域 ${code ?? "—"} 暂无地图资源`);
       return;
     }
     const data = await getJson(`/api/maps/${mapId}/regions/${code}`, signal);
     if (signal.aborted) return;
+    $("map-source").hidden = data.source !== "community_preview";
     const remembered = !preserveZoom && !request.focus ? savedViews[`${data.map_id}/${data.id}`] : null;
     const restore = remembered?.center?.length === 2 && remembered.center.every(Number.isFinite) &&
       Number.isFinite(remembered.zoom) ? remembered : null;
@@ -199,7 +218,11 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
       followedRoom = `${data.map_id}/${data.id}/${primary.mapping.room}`;
     }
     draw(true);
-    showMessage("正在载入地图图层 0/3");
+    if (!data.layers.length) {
+      showMessage("");
+      return;
+    }
+    showMessage(`正在载入地图图层 0/${data.layers.length}`);
     let loaded = 0;
     const images = await Promise.allSettled(data.layers.map(async (layer) => {
       const blob = await (await fetchLocal(layer.image, signal)).blob();
@@ -214,7 +237,7 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
         chart.toggleImage({layer: layer.id, image}, $("layer").value, $("spoilers").checked ? roomLog() : null,
           playerOnChart() ? primary.mapping.layer : null);
         loaded += 1;
-        showMessage(`正在载入地图图层 ${loaded}/3`);
+        showMessage(`正在载入地图图层 ${loaded}/${data.layers.length}`);
       } finally {
         if (!chart.images.some((entry) => entry.url === url)) URL.revokeObjectURL(url);
       }
@@ -266,9 +289,11 @@ function draw(force = false) {
   if (data.map_id !== selection.map || data.id !== selection.region) return;
   const visibleRooms = $("spoilers").checked ? roomLog() : null;
   const active = data.rooms[chart.focusedRoom]?.layer ?? (playerOnChart() ? primary.mapping.layer : null);
-  const details = [$("layer").value, $("poi").checked, active, visibleRooms?.size ?? "all", $("show-connections").checked].join("/");
+  const details = [$("layer").value, $("poi").checked, active, visibleRooms?.size ?? "all", $("show-connections").checked,
+    $("show-geometry").checked, $("show-exits").checked].join("/");
   if (force || drawn !== details) {
-    chart.paint($("layer").value, $("poi").checked, visibleRooms, active, $("show-connections").checked, symbols.room_tags);
+    chart.paint($("layer").value, $("poi").checked, visibleRooms, active, $("show-connections").checked, symbols.room_tags,
+      {geometry: $("show-geometry").checked, rifts: $("show-exits").checked, riftSymbol: symbols.symbols?.WatcherRift});
     drawn = details;
     detailLayer.schedule();
   }
@@ -471,7 +496,8 @@ async function refreshRoute() {
     if (request !== routeVersion) return;
     route = null;
     chart.renderRoute(null);
-    setText("route-note", error.message === "unknown_room" ? "当前位置或目标房间缺少地图数据。" :
+    setText("route-note", error.message === "community_preview_no_route" ? "守望者社区预览仅支持地图浏览和房间级定位。" :
+      error.message === "unknown_room" ? "当前位置或目标房间缺少地图数据。" :
       error.message === "no_route" ? "地图未找到可连接的路线。" : "无法获取路线，请检查服务连接。");
   }
 }
@@ -522,11 +548,14 @@ async function boot() {
     symbols = await getJson("/api/map-symbols");
     detailLayer.setSymbols(symbols);
     $("access").hidden = !token;
-    options($("campaign"), mapList, (item) => item.name + (item.variant === "downpour" ? " · Downpour" : ""));
+    options($("campaign"), mapList, (item) => item.name + ({alternate: " · 替代", hidden: " · 隐藏"}[item.mode] || ""),
+      (item) => expansions[item.variant]);
     connect();
     if (mapList.length) {
       const saved = preference("campaign", "white");
-      loadRegion(mapList.some((item) => item.id === saved) ? saved : mapList[0].id, preference("region", "SU"));
+      const initial = mapList.find(item => item.id === saved) ?? mapList[0];
+      const region = preference(`region.${initial.id}`, initial.id === saved ? preference("region", null) : null);
+      loadRegion(initial.id, region);
     } else showMessage("未找到本机地图资源。请检查 Rain World 安装路径。");
   } catch (error) {
     showMessage(error.status === 401 ? "需要访问令牌" : "无法连接 SlugGPS 服务，请重试。");
@@ -592,10 +621,10 @@ $("full").addEventListener("click", async () => {
 $("campaign").addEventListener("change", (event) => {
   save("campaign", event.target.value);
   setFollow(false);
-  loadRegion(event.target.value, null);
+  loadRegion(event.target.value, preference(`region.${event.target.value}`, null));
 });
 $("region").addEventListener("change", (event) => {
-  save("region", event.target.value);
+  save(`region.${selection.map}`, event.target.value);
   setFollow(false);
   loadRegion(selection.map, event.target.value, true);
 });
