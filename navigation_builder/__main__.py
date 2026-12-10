@@ -6,6 +6,7 @@ from .dataset import Dataset, json_bytes, write_file, write_json
 from .debug import ascii_room, svg_room
 from .fixtures import build_fixtures
 from .geometry import environment, extract, geometry_report, geometry_svg
+from .motion import motion_library
 from .stats import summarize
 
 DEFAULT_DATA = Path("runtime/navigation-builder/full")
@@ -35,6 +36,8 @@ def main(argv=None):
             cmd.add_argument("--format", choices=("json", "ascii", "svg") if name == "show" else ("json", "svg"), default="json")
         if name != "check":
             cmd.add_argument("--output", type=Path)
+    motions = commands.add_parser("motions", help="generate the reference movement library")
+    motions.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "export":
@@ -51,6 +54,13 @@ def main(argv=None):
                   f'{len(report["rejected_rooms"])} rejected. Report: {args.output / "report.json"}')
             if not report["exported_room_instances"]:
                 return 1
+        elif args.command == "motions":
+            library = motion_library()
+            data = json_bytes({**library.payload(), "motion_sha256": library.digest}) + b"\n"
+            if args.output:
+                write_file(args.output, data)
+            else:
+                print(data.decode("utf-8"), end="")
         elif args.command == "fixtures":
             build_fixtures(args.source, args.output)
         else:
