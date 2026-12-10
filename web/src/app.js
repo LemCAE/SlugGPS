@@ -1,0 +1,507 @@
+import {Chart} from "./chart.js";
+
+const $ = (id) => document.getElementById(id);
+const setText = (id, value) => {
+  const element = $(id);
+  value = String(value);
+  if (element.textContent !== value) element.textContent = value;
+};
+const preference = (key, initial) => {
+  try { return JSON.parse(localStorage.getItem("sluggps." + key)) ?? initial; }
+  catch { return initial; }
+};
+const save = (key, value) => {
+  try { localStorage.setItem("sluggps." + key, JSON.stringify(value)); }
+  catch { /* The current view still works when browser storage is disabled. */ }
+};
+const statusNames = {loading: "载入中", playing: "游戏中", paused: "已暂停", menu: "主菜单", ended: "已结束"};
+const gameModes = {story: "剧情", meadow: "Rain Meadow", arena: "竞技场", other: "其他模式"};
+const precisionNames = {position: "精确定位", room: "房间级定位", unavailable: "地图不支持"};
+const chart = new Chart(setDestination, () => setFollow(false));
+let token = "";
+try { token = sessionStorage.getItem("sluggps.token") || ""; } catch { /* storage optional */ }
+let follow = preference("follow", true);
+let mapList = [], regions = [];
+let selection = {map: null, region: null};
+let mapRequest = null;
+let lastState = null;
+let primary = null;
+let websocket = null, reconnectTimer = null, retryDelay = 400, transport = "connecting";
+let receivedAt = null, destination = null, route = null, lastRouteKey = "", routeVersion = 0;
+let visited = new Map(), track = [], trackedSession = null, lastTrackSeq = null, drawn = "";
+let searchVersion = 0;
+
+const checkboxes = {poi: true, trail: true, spoilers: false};
+for (const [id, initial] of Object.entries(checkboxes)) {
+  $(id).checked = preference(id, initial);
+  $(id).addEventListener("change", () => {
+    save(id, $(id).checked);
+    draw(true);
+    search();
+  });
+}
+$("layer").value = preference("layer", "all");
+if (!$("layer").value) $("layer").value = "all";
+$("follow").setAttribute("aria-pressed", String(follow));
+document.documentElement.dataset.theme = preference("theme", "dark");
+
+async function fetchLocal(path, signal) {
+  const headers = token ? {Authorization: "Bearer " + token} : {};
+  const response = await fetch(path, {headers, signal});
+  if (!response.ok) {
+    const reason = (await response.json().catch(() => null))?.detail;
+    const error = new Error(reason || response.statusText);
+    error.status = response.status;
+    if (response.status === 401) {
+      transport = "locked";
+      $("access").hidden = false;
+      if (!$("token-dialog").open) $("token-dialog").showModal();
+      updateStatus();
+    }
+    throw error;
+  }
+  return response;
+}
+
+const getJson = async (path, signal) => (await fetchLocal(path, signal)).json();
+
+function options(select, list, label) {
+  select.replaceChildren(...list.map((item) => new Option(label(item), item.id)));
+  select.disabled = !list.length;
+}
+
+function showMessage(message) {
+  setText("map-message", message);
+  $("map-message").hidden = !message;
+}
+
+function setFollow(value) {
+  follow = value;
+  save("follow", follow);
+  $("follow").setAttribute("aria-pressed", String(follow));
+  if (value) syncMap(true);
+}
+
+function roomLog() {
+  const key = selection.map + "/" + selection.region;
+  return visited.get(key) || new Set();
+}
+
+async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
+  if (mapRequest && selection.map === mapId && selection.region === code) {
+    if (focusRoom) mapRequest.focus = focusRoom;
+    return;
+  }
+  if (selection.map === mapId && selection.region === code && chart.data) {
+    if (focusRoom) chart.focus(focusRoom);
+    return;
+  }
+  mapRequest?.controller.abort();
+  const request = {controller: new AbortController(), focus: focusRoom};
+  mapRequest = request;
+  const signal = request.controller.signal;
+  selection = {map: mapId, region: code};
+  drawn = "";
+  if (follow && $("layer").value !== "all") $("layer").value = "all";
+  $("campaign").value = mapId ?? "";
+  setText("region-code", code || "—");
+  setText("region-name", "地图");
+  setText("region-en", "");
+  showMessage(mapId && code ? "正在读取区域地图…" : "此剧情暂时没有可用的地图");
+  try {
+    if (!mapId) {
+      chart.clear();
+      options($("region"), [], () => "");
+      return;
+    }
+    regions = await getJson(`/api/maps/${mapId}/regions`, signal);
+    if (signal.aborted) return;
+    options($("region"), regions, (item) => `${item.id}  ${item.name}`);
+    if (!code) code = regions.find((item) => item.id === "SU")?.id ?? regions[0]?.id;
+    selection.region = code;
+    $("region").value = code ?? "";
+    const name = regions.find((item) => item.id === code);
+    setText("region-code", code || "—");
+    setText("region-name", name?.name || "地图");
+    setText("region-en", name?.english || "");
+    if (!code || !name) {
+      chart.clear();
+      showMessage(`区域 ${code ?? "—"} 暂无地图资源`);
+      return;
+    }
+    const data = await getJson(`/api/maps/${mapId}/regions/${code}`, signal);
+    if (signal.aborted) return;
+    chart.setRegion(data, preserveZoom);
+    if (request.focus) chart.focus(request.focus);
+    else if (follow && playerOnChart()) chart.keepInView(primary.mapping.point);
+    draw(true);
+    showMessage("正在载入地图图层 0/3");
+    let loaded = 0;
+    const images = await Promise.allSettled(data.layers.map(async (layer) => {
+      const blob = await (await fetchLocal(layer.image, signal)).blob();
+      if (signal.aborted) return;
+      const url = URL.createObjectURL(blob);
+      const decoded = new Image();
+      decoded.src = url;
+      try {
+        await decoded.decode();
+        if (signal.aborted) return;
+        const image = chart.addImage(layer.id, url);
+        chart.toggleImage({layer: layer.id, image}, $("layer").value, $("spoilers").checked ? roomLog() : null,
+          playerOnChart() ? primary.mapping.layer : null);
+        loaded += 1;
+        showMessage(`正在载入地图图层 ${loaded}/3`);
+      } finally {
+        if (!chart.images.some((entry) => entry.url === url)) URL.revokeObjectURL(url);
+      }
+    }));
+    if (signal.aborted) return;
+    showMessage(images.some((image) => image.status === "rejected") ? "部分地图图层不可用，仍可查看房间和连接。" : "");
+    if (request.focus) chart.focus(request.focus);
+  } catch (error) {
+    if (!signal.aborted) {
+      chart.clear();
+      showMessage(error.status === 401 ? "需要访问令牌" : "无法读取地图，请检查游戏安装和服务日志。");
+    }
+  } finally {
+    if (mapRequest === request) mapRequest = null;
+  }
+}
+
+function playerOnChart() {
+  return primary?.mapping?.point && chart.data?.id === (primary.region ?? lastState?.telemetry?.region)?.toUpperCase()
+    && chart.data.map_id === lastState?.map_id;
+}
+
+function syncMap(center = false) {
+  const sample = lastState?.telemetry;
+  const code = (primary?.region ?? sample?.region)?.toUpperCase();
+  if (follow && code && lastState?.connection === "live") {
+    if (selection.map !== lastState.map_id || selection.region !== code) {
+      loadRegion(lastState.map_id, code, true);
+      return;
+    }
+    if (center && playerOnChart()) {
+      if ($("layer").value !== "all" && +$("layer").value !== primary.mapping.layer) $("layer").value = "all";
+      chart.focus(primary.mapping.room, primary.mapping.point);
+    }
+  }
+  draw(center);
+}
+
+function draw(force = false) {
+  if (!chart.data) return;
+  const data = chart.data;
+  const visibleRooms = $("spoilers").checked ? roomLog() : null;
+  const active = playerOnChart() ? primary.mapping.layer : null;
+  const details = [$("layer").value, $("poi").checked, active, visibleRooms?.size ?? "all"].join("/");
+  if (force || drawn !== details) {
+    chart.paint($("layer").value, $("poi").checked, visibleRooms, active);
+    drawn = details;
+  }
+  const packet = lastState?.telemetry;
+  const live = transport === "connected" && lastState?.connection === "live";
+  const players = data.map_id === lastState?.map_id ? packet.players.filter((entry) =>
+    data.id === (entry.region ?? packet.region)?.toUpperCase() && entry.mapping?.point) : [];
+  const pin = playerOnChart() ? primary : null;
+  chart.setPlayers(players, pin, live && packet?.status === "playing", !live, follow && live && !force);
+  if (force) chart.renderRoute(route?.map === data.map_id && route?.region === data.id ? route : null);
+  const currentTrail = [];
+  const trackRoom = `${data.map_id}/${data.id}/${pin?.mapping.room}`;
+  if ($("trail").checked && pin?.mapping.precision === "position") {
+    for (let i = track.length - 1; i >= 0 && track[i].key === trackRoom; i -= 1) currentTrail.unshift(track[i].point);
+  }
+  chart.renderTrail(currentTrail);
+}
+
+function remember(state, player) {
+  const packet = state.telemetry;
+  if (!packet || state.connection !== "live") return;
+  if (trackedSession !== packet.session_id) {
+    trackedSession = packet.session_id;
+    lastTrackSeq = null;
+    track = [];
+    visited = new Map();
+    if (destination) clearRoute();
+  }
+  if (lastTrackSeq === packet.sequence || !state.map_id || !player?.mapping?.room) return;
+  lastTrackSeq = packet.sequence;
+  const key = state.map_id + "/" + (player.region ?? packet.region).toUpperCase();
+  if (!visited.has(key)) visited.set(key, new Set());
+  visited.get(key).add(player.mapping.room);
+  if (player.mapping.precision !== "position" || packet.status !== "playing") return;
+  const room = key + "/" + player.mapping.room;
+  const last = track.at(-1);
+  const point = player.mapping.point;
+  if (last?.key !== room || Math.hypot(last.point[0] - point[0], last.point[1] - point[1]) > 1) {
+    track.push({key: room, point});
+    if (track.length > 160) track.shift();
+  }
+}
+
+function updateStatus() {
+  const packet = lastState?.telemetry;
+  const player = primary;
+  const connection = transport === "connected" ? lastState?.connection : "disconnected";
+  const labels = {live: "实时", stale: "数据过期", disconnected: "遥测未连接"};
+  const offline = {locked: "需要令牌", reconnecting: "网页已断线", connecting: "正在连接"};
+  $("connection").dataset.state = connection || "offline";
+  $("connection").setAttribute("aria-label", offline[transport] || labels[connection] || "等待数据");
+  $("connection").lastElementChild.textContent = offline[transport] || labels[connection] || "等待数据";
+  $("source").hidden = !packet;
+  $("source").dataset.source = packet?.source || "";
+  setText("source", packet?.source === "simulator" ? "模拟模式" : "真实游戏");
+  setText("room", player?.room || "—");
+  setText("coords", player ? `X ${player.x?.toFixed(1) ?? "—"}  Y ${player.y?.toFixed(1) ?? "—"}` : "X —  Y —");
+  setText("precision", player ? precisionNames[player.mapping?.precision] || "地图不支持" : "等待位置");
+  const motion = player?.alive === false ? "已死亡" : player?.in_shortcut ? "通过管道" : statusNames[packet?.status];
+  const mode = gameModes[packet?.game_mode];
+  setText("game-status", motion ? [motion, mode].filter(Boolean).join(" · ") : "—");
+  setText("cycle", packet?.cycle ?? "—");
+  const seconds = Math.floor(packet?.rain_remaining_seconds ?? 0);
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  setText("rain", packet?.rain_state === "precycle" ? "周期前降雨" : packet?.rain_state === "rain" ? "降雨中" :
+    packet?.rain_remaining_seconds != null ? clock : "—");
+  setText("food", player?.food == null ? "—" : `${player.food} / ${player.food_required ?? "—"}` +
+    (player.food_max == null ? "" : `（上限 ${player.food_max}）`));
+  setText("karma", packet?.karma == null ? "—" : `${packet.karma + 1} / ${packet.karma_cap == null ? "—" : packet.karma_cap + 1}`);
+  setText("shelter", packet?.shelter ?? "—");
+  describeFrame();
+}
+
+function describeFrame() {
+  const packet = lastState?.telemetry;
+  if (!packet || receivedAt == null) {
+    setText("frame", "等待遥测数据");
+    return;
+  }
+  const age = Math.max(0, Math.floor((Date.now() - receivedAt) / 1000));
+  const prefix = packet.game_version || "";
+  setText("frame", [prefix, age === 0 ? "刚刚更新" : `${age} 秒前更新`].filter(Boolean).join(" · "));
+}
+setInterval(describeFrame, 750);
+
+function connect() {
+  clearTimeout(reconnectTimer);
+  if (websocket) {
+    websocket.onclose = null;
+    websocket.close();
+  }
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const protocols = token ? ["sluggps.v1", "token." + token] : ["sluggps.v1"];
+  const socket = new WebSocket(protocol + "//" + location.host + "/ws/live", protocols);
+  websocket = socket;
+  socket.onopen = () => {
+    retryDelay = 400;
+    transport = "connected";
+    updateStatus();
+  };
+  socket.onmessage = ({data}) => {
+    const message = JSON.parse(data);
+    lastState = message;
+    const players = message.telemetry?.players || [];
+    primary = players.find((entry) => entry.is_local === true && entry.realized)
+      ?? players.find((entry) => entry.is_local === true)
+      ?? (message.telemetry?.game_mode === "meadow" ? null : players[0]) ?? null;
+    receivedAt = message.age_seconds == null ? null : Date.now() - message.age_seconds * 1000;
+    remember(message, primary);
+    updateStatus();
+    syncMap();
+    if (destination) refreshRoute();
+  };
+  socket.onclose = () => {
+    if (transport === "locked") return;
+    transport = "reconnecting";
+    updateStatus();
+    draw();
+    reconnectTimer = setTimeout(connect, retryDelay);
+    retryDelay = Math.min(6000, retryDelay * 1.6);
+  };
+}
+
+async function setDestination(id) {
+  if (!chart.data) return;
+  destination = {id, map: chart.data.map_id, region: chart.data.id};
+  route = null;
+  lastRouteKey = "";
+  $("clear-route").hidden = false;
+  chart.renderRoute(null);
+  await refreshRoute();
+}
+
+function clearRoute() {
+  destination = null;
+  route = null;
+  lastRouteKey = "";
+  routeVersion += 1;
+  $("clear-route").hidden = true;
+  chart.renderRoute(null);
+  setText("route-note", "点选地图中的房间、庇护所或业力门。");
+}
+
+async function refreshRoute() {
+  const packet = lastState?.telemetry;
+  const start = primary?.room?.toUpperCase();
+  const region = (primary?.region || packet?.region)?.toUpperCase();
+  const mapId = lastState?.map_id;
+  if (!destination || !start || !mapId || !region || lastState.connection !== "live" || transport !== "connected") {
+    lastRouteKey = "";
+    setText("route-note", "等待实时定位后计算路线。");
+    return;
+  }
+  if (primary.mapping?.precision === "unavailable") {
+    if (lastRouteKey) {
+      routeVersion += 1;
+      lastRouteKey = "";
+      route = null;
+      chart.renderRoute(null);
+    }
+    setText("route-note", "当前位置缺少地图数据。");
+    return;
+  }
+  if (destination.map !== mapId || (destination.id === "@shelter" && destination.region !== region)) {
+    if (destination.id === "@shelter") destination = {id: "@shelter", map: mapId, region};
+    else {
+      route = null;
+      lastRouteKey = "";
+      routeVersion += 1;
+      chart.renderRoute(null);
+      setText("route-note", "目标和玩家处于不同剧情，请重新选择目标。");
+      return;
+    }
+  }
+  const params = new URLSearchParams({map_id: mapId, region, start, target: destination.id, target_region: destination.region});
+  const key = params.toString();
+  if (key === lastRouteKey) return;
+  lastRouteKey = key;
+  const request = ++routeVersion;
+  try {
+    const result = await getJson("/api/route?" + key);
+    if (request !== routeVersion) return;
+    if ($("spoilers").checked && result.steps.some(({region: code, room}) => !visited.get(mapId + "/" + code)?.has(room))) {
+      route = null;
+      setText("route-note", "这条路线经过本次未探索的房间。可关闭探索筛选查看。");
+    } else {
+      route = {...result, map: mapId, region};
+      const next = result.rooms[1];
+      const exit = result.links[0]?.exit;
+      const room = chart.data?.rooms[start];
+      const hint = exit && room ? `，出口位于房间内 (${Math.round((exit[1] - room.x) * 20)}, ${Math.round((exit[0] - room.y) * 20)})` : "";
+      const goal = result.steps.at(-1);
+      const crossing = result.transition ? `经 ${result.transition.gate} 前往 ${result.transition.region}。` : "";
+      const advisory = "通行条件请在游戏内确认。";
+      setText("route-note", next ? `前往 ${goal.room} · ${result.total_steps} 次换房。下一站 ${next}${hint}。${crossing}${advisory}`
+        : crossing ? crossing + advisory : `已在目标房间 ${start}。`);
+    }
+    if (chart.data?.id === region && chart.data.map_id === mapId) chart.renderRoute(route);
+  } catch (error) {
+    if (request !== routeVersion) return;
+    route = null;
+    chart.renderRoute(null);
+    setText("route-note", error.message === "unknown_room" ? "当前位置或目标房间缺少地图数据。" :
+      error.message === "no_route" ? "地图未找到可连接的路线。" : "无法获取路线，请检查服务连接。");
+  }
+}
+
+async function search() {
+  const query = $("search").value.trim();
+  const list = $("results");
+  const version = ++searchVersion;
+  list.hidden = !query;
+  list.replaceChildren();
+  if (!query || !selection.map) return;
+  let results;
+  if ($("spoilers").checked) {
+    results = [...roomLog()].filter((id) => id.includes(query.toUpperCase())).slice(0, 12)
+      .map((id) => ({room: id, region: selection.region}));
+  } else {
+    try {
+      const params = new URLSearchParams({q: query, region: selection.region ?? ""});
+      results = await getJson(`/api/maps/${selection.map}/search?${params}`);
+    } catch {
+      if (version === searchVersion) list.textContent = "搜索暂不可用";
+      return;
+    }
+  }
+  if (version !== searchVersion) return;
+  for (const result of results) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = result.room ? `${result.room} · ${result.region}` : `${result.region}  ${result.name}`;
+    button.addEventListener("click", () => {
+      setFollow(false);
+      $("search").value = "";
+      list.hidden = true;
+      loadRegion(selection.map, result.region, true, result.room);
+    });
+    list.append(button);
+  }
+  if (!list.childElementCount) {
+    const empty = document.createElement("p");
+    empty.textContent = "没有匹配的房间或区域";
+    list.append(empty);
+  }
+}
+
+async function boot() {
+  try {
+    mapList = await getJson("/api/maps");
+    $("access").hidden = !token;
+    options($("campaign"), mapList, (item) => item.name + (item.variant === "downpour" ? " · Downpour" : ""));
+    connect();
+    if (mapList.length) {
+      const saved = preference("campaign", "white");
+      loadRegion(mapList.some((item) => item.id === saved) ? saved : mapList[0].id, preference("region", "SU"));
+    } else showMessage("未找到本机地图资源。请检查 Rain World 安装路径。");
+  } catch (error) {
+    showMessage(error.status === 401 ? "需要访问令牌" : "无法连接 SlugGPS 服务，请重试。");
+    if (error.status !== 401) reconnectTimer = setTimeout(boot, 1500);
+  }
+}
+$("follow").addEventListener("click", () => setFollow(!follow));
+$("locate").addEventListener("click", () => setFollow(true));
+$("zoom-in").addEventListener("click", () => chart.map.zoomIn(0.5));
+$("zoom-out").addEventListener("click", () => chart.map.zoomOut(0.5));
+$("fit").addEventListener("click", () => chart.fit());
+$("theme").addEventListener("click", () => {
+  const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = theme;
+  save("theme", theme);
+  draw(true);
+});
+$("full").addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+    else showMessage("当前浏览器的网页全屏不可用。");
+  } catch { showMessage("当前浏览器的网页全屏不可用。"); }
+});
+$("campaign").addEventListener("change", (event) => {
+  save("campaign", event.target.value);
+  setFollow(false);
+  loadRegion(event.target.value, null);
+});
+$("region").addEventListener("change", (event) => {
+  save("region", event.target.value);
+  setFollow(false);
+  loadRegion(selection.map, event.target.value, true);
+});
+$("layer").addEventListener("change", (event) => { save("layer", event.target.value); draw(true); });
+$("spoilers").addEventListener("change", () => { lastRouteKey = ""; if (destination) refreshRoute(); });
+$("near-shelter").addEventListener("click", () => setDestination("@shelter"));
+$("clear-route").addEventListener("click", clearRoute);
+$("search").addEventListener("input", search);
+$("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  $("results").querySelector("button")?.click();
+});
+$("access").addEventListener("click", () => $("token-dialog").showModal());
+$("token-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  token = $("token").value;
+  try { sessionStorage.setItem("sluggps.token", token); } catch { /* storage optional */ }
+  $("token").value = "";
+  $("token-dialog").close();
+  boot();
+});
+boot();

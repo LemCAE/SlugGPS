@@ -1,0 +1,10 @@
+# SlugGPS
+
+默认使用中文。先读 README 和 docs/PROGRESS.md。改动跨模块时读 docs/ARCHITECTURE.md，改动坐标时同时读 docs/COORDINATES.md。
+
+- 从仓库根目录运行 Python 模块。后端在 server/app，浏览器代码在 web，采集 Mod 在 mod。
+- 测试入口为 `python -m unittest discover -s tests -v`。浏览器验收使用 `python -m tests.browser_fixture` 和 `tests/browser_check.js`。游戏内验证单独记录。
+- 保持 UDP 在 127.0.0.1。LAN 模式服务默认由用户显式启动。
+- 只读访问游戏数据。构建引用本机程序集，勿提交游戏 DLL、地图原图、运行缓存、配置或存档。
+- 切勿以模拟状态标记真实游戏在线。只有被验证过的变换才输出精确标记。
+- 更新 docs/PROGRESS.md 时记录实际验证结果与阻塞。

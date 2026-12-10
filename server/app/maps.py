@@ -1,0 +1,383 @@
+from collections import deque
+from functools import lru_cache
+from hashlib import sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+import re
+
+from PIL import Image
+
+from tools.discovery import ASSETS
+
+BASE = {"white": "White", "yellow": "Yellow", "red": "Red", "night": "Night"}
+DLC = {"gourmand": "Gourmand", "artificer": "Artificer", "rivulet": "Rivulet",
+       "spear": "Spear", "saint": "Saint", "inv": "Inv"}
+CAMPAIGN_LABELS = {
+    "white": "求生者", "yellow": "僧侣", "red": "猎手", "night": "夜猫",
+    "gourmand": "饕餮", "artificer": "工匠", "rivulet": "溪流",
+    "spear": "矛大师", "saint": "圣徒", "inv": "Inv",
+}
+REGION_LABELS = {
+    "SU": "郊区", "HI": "工业区", "DS": "排水系统", "CC": "烟囱天篷",
+    "GW": "垃圾堆", "SI": "空中群岛", "SH": "阴影城堡", "SL": "海岸线",
+    "LF": "农场阵列", "UW": "外部", "SB": "地下", "SS": "五块卵石",
+    "OE": "外缘", "LC": "大都会", "MS": "垃圾荒海", "RM": "消融巨构",
+    "LM": "仰望皓月", "DM": "仰望皓月", "CL": "静寂构造", "UG": "地下管道",
+    "VS": "管道堆场", "HR": "地平线",
+}
+ROOM = re.compile(r"^[A-Za-z0-9_ -]+$")
+CAMPAIGN_FILTER = re.compile(r"^\(([^)]+)\)\s*(.*)$")
+
+
+def read(path):
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def map_choice(campaign, variant=None):
+    if not campaign:
+        return None
+    campaign = campaign.casefold()
+    if campaign in DLC or (campaign in BASE and variant == "downpour"):
+        return f"downpour-{campaign}"
+    return campaign if campaign in BASE else None
+
+
+def campaign_lines(lines, campaign):
+    for line in lines:
+        line = line.split("//", 1)[0].strip()
+        match = CAMPAIGN_FILTER.match(line)
+        if match:
+            names = match[1].lower()
+            excludes = names.startswith("!")
+            included = campaign in re.split(r"\s*,\s*", names.removeprefix("!"))
+            if included == excludes:
+                continue
+            line = match[2]
+        if line:
+            yield line
+
+
+def parse_world(path, campaign):
+    section = ""
+    rooms = {}
+    hidden = set()
+    exclusive: dict[str, bool] = {}
+    overrides = []
+    for line in campaign_lines(read(path).splitlines(), campaign):
+        if line in ("ROOMS", "CONDITIONAL LINKS", "CREATURES"):
+            section = line
+            continue
+        if line.startswith("END "):
+            section = ""
+            continue
+        parts = [part.strip() for part in line.split(":")]
+        if section == "ROOMS" and len(parts) >= 2 and ROOM.fullmatch(parts[0]):
+            tags = parts[2].upper() if len(parts) > 2 else ""
+            links = [item.strip().upper() for item in parts[1].split(",")]
+            rooms[parts[0].upper()] = (
+                links, "shelter" if "SHELTER" in tags else "gate" if "GATE" in tags else None
+            )
+        if section == "CONDITIONAL LINKS" and len(parts) >= 3:
+            selector = parts[0].lower()
+            matches = campaign in re.split(r"\s*,\s*", selector.lstrip("!"))
+            enabled = (not matches) if selector.startswith("!") else matches
+            action = parts[1].upper()
+            if action == "EXCLUSIVEROOM":
+                room = parts[2].upper()
+                exclusive[room] = exclusive.get(room, False) or enabled
+            if action == "HIDEROOM" and enabled:
+                hidden.add(parts[2].upper())
+            if enabled and len(parts) == 4 and action not in {"HIDEROOM", "EXCLUSIVEROOM"}:
+                overrides.append(tuple(part.upper() for part in parts[1:]))
+    for source, old, new in overrides:
+        if source in rooms and old in rooms[source][0]:
+            exits = rooms[source][0]
+            exits[exits.index(old)] = new
+    return {key: value for key, value in rooms.items() if key not in hidden and exclusive.get(key, True)}
+
+
+def position(room, x, y):
+    return [round(room["y"] + y / 20, 3), round(room["x"] + x / 20, 3)]
+
+
+def center(room):
+    return position(room, room["width"] * 10, room["height"] * 10)
+
+
+class InstalledMapProvider:
+    def __init__(self, game: Path | None, cache: Path):
+        self.game = game
+        self.cache = cache
+        self.base = game / ASSETS / "world" if game else None
+        self.dlc = game / ASSETS / "mods/moreslugcats/world" if game else None
+        self.merged = game / ASSETS / "mergedmods/world" if game else None
+        version = game / ASSETS / "GameVersion.txt" if game else None
+        self.version = read(version).strip() if version and version.is_file() else None
+        self.catalog = {}
+        if self.base:
+            self.catalog = self._index()
+
+    def _index(self):
+        base_codes = {p.name for p in self.base.iterdir() if p.is_dir() and re.fullmatch("[a-z0-9]{2,4}", p.name)}
+        dlc_codes = (
+            {p.name for p in self.dlc.iterdir() if p.is_dir() and re.fullmatch("[a-z0-9]{2,4}", p.name)}
+            if self.dlc.is_dir() else set()
+        )
+        entries = {}
+        for prefix, campaigns, codes in (("", BASE, base_codes), ("downpour-", BASE | DLC, base_codes | dlc_codes)):
+            if prefix and not dlc_codes:
+                continue
+            for campaign, code in ((campaign, code) for campaign in campaigns for code in sorted(codes)):
+                layers = [self.dlc, self.base] if prefix else [self.base]
+                bundle = None
+                for root in layers:
+                    directory = root / code
+                    for suffix in (f"-{campaign}", ""):
+                        files = (directory / f"map_{code}{suffix}.png",
+                                 directory / f"map_image_{code}{suffix}.txt",
+                                 directory / f"map_{code}{suffix}.txt")
+                        if all(path.is_file() for path in files):
+                            bundle = files
+                            break
+                    if bundle:
+                        break
+                if not bundle:
+                    continue
+                world_roots = [self.merged, self.dlc, self.base] if prefix else [self.base]
+                world = next((p for root in world_roots if (p := root / code / f"world_{code}.txt").is_file()), None)
+                if not world:
+                    continue
+                english_path = next(
+                    (p for root in layers for suffix in (f"-{campaign}", "")
+                     if (p := root / code / f"displayname{suffix}.txt").is_file()), None
+                )
+                entries.setdefault(prefix + campaign, {})[code.upper()] = (
+                    *bundle, world, read(english_path).strip() if english_path else code.upper()
+                )
+        return entries
+
+    def maps(self):
+        return [
+            {"id": key, "campaign": key.split("-")[-1], "variant": "downpour" if "-" in key else "base",
+             "name": CAMPAIGN_LABELS[key.split("-")[-1]], "region_count": len(regions)}
+            for key, regions in self.catalog.items()
+        ]
+
+    def regions(self, map_id):
+        records = self.catalog.get(map_id)
+        if records is None:
+            return None
+        return [{"id": key, "name": REGION_LABELS.get(key, entry[-1]), "english": entry[-1]}
+                for key, entry in records.items()]
+
+    def files(self, map_id, code):
+        return self.catalog.get(map_id, {}).get(code)
+
+    @lru_cache(maxsize=32)
+    def region(self, map_id, code):
+        files = self.files(map_id, code)
+        if files is None:
+            return None
+        atlas, rect_file, layout_file, world, english = files
+        with Image.open(atlas) as image:
+            width, total_height = image.size
+        if total_height % 3:
+            raise ValueError(f"{code}: expected a three-layer atlas")
+        height = total_height // 3
+        layout = {}
+        endpoint_tiles = {}
+        for line in read(layout_file).splitlines():
+            name, separator, raw = line.partition(":")
+            if not separator:
+                continue
+            if name.strip() == "Connection":
+                fields = [field.strip() for field in raw.split(",")]
+                if len(fields) >= 6 and all(re.fullmatch(r"-?\d+", f) for f in fields[2:6]):
+                    a, b, *coords = fields[:6]
+                    endpoint_tiles[a.upper(), b.upper()] = tuple(map(int, coords[:2]))
+                    endpoint_tiles[b.upper(), a.upper()] = tuple(map(int, coords[2:]))
+            else:
+                fields = raw.strip().split("><")
+                if len(fields) >= 5 and fields[4].strip() in {"0", "1", "2"}:
+                    layout[name.strip().upper()] = int(fields[4])
+        game_rooms = parse_world(world, map_id.split("-")[-1])
+        rooms = {}
+        for line in read(rect_file).splitlines():
+            raw_name, separator, raw = line.partition(":")
+            name = raw_name.strip().upper()
+            numbers = raw.strip().split(",")
+            if not separator or len(numbers) != 4 or not all(n.strip().isdigit() for n in numbers):
+                continue
+            if name not in game_rooms:
+                continue
+            x, atlas_y, w, h = map(int, numbers)
+            depth = layout.get(name)
+            if depth is None:
+                continue
+            y = atlas_y - depth * height
+            if not (w > 0 and h > 0 and 0 <= x <= width - w and 0 <= y <= height - h):
+                continue
+            rooms[name] = {"id": name, "x": x, "y": y, "width": w, "height": h, "layer": depth,
+                           "poi": game_rooms[name][1]}
+        connections = {}
+        for source, room in rooms.items():
+            outgoing = game_rooms[source][0]
+            edges = []
+            for target in dict.fromkeys(outgoing):
+                if target not in rooms:
+                    continue
+                endpoint = endpoint_tiles.get((source, target))
+                exit_point = None
+                if endpoint and 0 <= endpoint[0] < room["width"] and 0 <= endpoint[1] < room["height"]:
+                    exit_point = position(room, endpoint[0] * 20 + 10, endpoint[1] * 20 + 10)
+                edges.append({"target": target, "exit": exit_point,
+                              "one_way": source not in game_rooms[target][0],
+                              "availability": "unknown" if room["poi"] == "gate" or rooms[target]["poi"] == "gate" else "layout"})
+            connections[source] = edges
+        url = f"/api/maps/{map_id}/regions/{code}/layers"
+        revision = atlas.stat().st_mtime_ns
+        return {
+            "id": code, "map_id": map_id, "english": english, "name": REGION_LABELS.get(code, english),
+            "bounds": [[0, 0], [height, width]], "rooms": rooms, "connections": connections,
+            "layers": [{"id": i, "image": f"{url}/{i}.png?rev={revision}"} for i in range(3)],
+            "source": "installed_game", "version": self.version,
+        }
+
+    def layer_image(self, map_id, code, layer):
+        files = self.files(map_id, code)
+        if not files or layer not in range(3):
+            return None
+        atlas = files[0]
+        info = atlas.stat()
+        key = f"v2|{atlas}|{info.st_mtime_ns}|{info.st_size}|{layer}"
+        output = self.cache / (sha256(key.encode()).hexdigest() + ".png")
+        if output.is_file():
+            return output
+        self.cache.mkdir(parents=True, exist_ok=True)
+        palette = [(0, 0, 0, 0)] * 256
+        palette[:8] = [(0, 0, 0, 0), (83, 112, 107, 255), (38, 67, 63, 240), (63, 91, 83, 245),
+                       (64, 121, 128, 255), (48, 97, 105, 246), (50, 82, 76, 245), (58, 93, 94, 240)]
+        with Image.open(atlas) as image:
+            width, full_height = image.size
+            if full_height % 3:
+                raise ValueError("Invalid depth atlas")
+            height = full_height // 3
+            top = (2 - layer) * height
+            crop = image.crop((0, top, width, top + height)).convert("RGB")
+            colors = crop.getcolors(512)
+            if not colors:
+                raise ValueError("Unrecognized in-game map palette")
+            indexed = crop.quantize(colors=max(2, min(256, len(colors))))
+            rgb_palette = indexed.getpalette()
+            lut = []
+            for red, green, blue in zip(rgb_palette[::3], rgb_palette[1::3], rgb_palette[2::3]):
+                if green >= 128:
+                    shade = 0
+                elif blue >= 128:
+                    shade = 4 if red >= 192 else 5
+                elif red >= 192:
+                    shade = 2
+                else:
+                    shade = 3 if red >= 64 else 1
+                lut.append(palette[shade])
+            indexed.putpalette([component for rgba in lut for component in rgba], "RGBA")
+            with NamedTemporaryFile(dir=self.cache, suffix=".png", delete=False) as temporary:
+                name = Path(temporary.name)
+                indexed.convert("RGBA").save(temporary, format="PNG", optimize=True)
+        try:
+            name.replace(output)
+        finally:
+            name.unlink(missing_ok=True)
+        return output
+
+    def resolve(self, map_id, code, player, game_version):
+        if not map_id or not code or not player.room:
+            return {"precision": "unavailable"}
+        region = self.region(map_id, code)
+        room = region["rooms"].get(player.room.upper()) if region else None
+        if not room:
+            return {"precision": "unavailable"}
+        exact = (
+            game_version == self.version and player.realized is True and player.in_shortcut is False
+            and (room["width"], room["height"]) == (player.width_tiles, player.height_tiles)
+            and player.x is not None and 0 <= player.x <= room["width"] * 20
+            and player.y is not None and 0 <= player.y <= room["height"] * 20
+        )
+        return {"precision": "position" if exact else "room", "room": room["id"], "layer": room["layer"],
+                "point": position(room, player.x, player.y) if exact else center(room)}
+
+
+def find_route(region, start, target):
+    rooms = region["rooms"]
+    if start not in rooms or target != "@shelter" and target not in rooms:
+        raise ValueError("unknown_room")
+    visited = {start: None}
+    queue = deque([start])
+    while queue:
+        room = queue.popleft()
+        if room == target or target == "@shelter" and rooms[room]["poi"] == "shelter":
+            path = [room]
+            links = []
+            while visited[room]:
+                room, link = visited[room]
+                links.append(link)
+                path.append(room)
+            return {"rooms": path[::-1], "links": links[::-1], "availability": "unverified_in_game"}
+        for edge in region["connections"].get(room, []):
+            next_room = edge["target"]
+            if next_room not in visited and edge["availability"] != "blocked":
+                visited[next_room] = (room, edge)
+                queue.append(next_room)
+    raise ValueError("no_route")
+
+
+def find_region_route(provider, map_id, start_region, start, target_region, target):
+    if start_region == target_region:
+        data = provider.region(map_id, start_region)
+        result = find_route(data, start, target)
+        result["steps"] = [{"region": start_region, "room": room} for room in result["rooms"]]
+        result["total_steps"] = len(result["links"])
+        return result
+    start_data = provider.region(map_id, start_region)
+    target_data = provider.region(map_id, target_region)
+    if not start_data or not target_data or start not in start_data["rooms"] or target not in target_data["rooms"]:
+        raise ValueError("unknown_room")
+    regions = {start_region: start_data, target_region: target_data}
+    initial = (start_region, start)
+    final = (target_region, target)
+    before = {initial: None}
+    pending = deque([initial])
+    while pending:
+        node = pending.popleft()
+        if node == final:
+            steps = [final]
+            links = []
+            while before[node] is not None:
+                node, edge = before[node]
+                steps.append(node)
+                links.append(edge)
+            steps.reverse()
+            links.reverse()
+            first_crossing = next(index for index, edge in enumerate(links) if edge["availability"] == "region_gate")
+            return {"rooms": [room for code, room in steps[:first_crossing + 1]], "links": links[:first_crossing],
+                    "steps": [{"region": code, "room": room} for code, room in steps],
+                    "total_steps": len(links), "availability": "unverified_in_game",
+                    "transition": {"gate": steps[first_crossing][1], "region": steps[first_crossing + 1][0]}}
+        code, room = node
+        data = regions[code]
+        choices = [((code, edge["target"]), edge) for edge in data["connections"][room]
+                   if edge["availability"] != "blocked"]
+        gate = re.fullmatch(r"GATE_([A-Z0-9]+)_([A-Z0-9]+)", room)
+        if gate and code in gate.groups() and data["rooms"][room]["poi"] == "gate":
+            other = gate[2] if gate[1] == code else gate[1]
+            if other not in regions:
+                regions[other] = provider.region(map_id, other)
+            other_data = regions[other]
+            if other_data and other_data["rooms"].get(room, {}).get("poi") == "gate":
+                choices.append(((other, room), {"target": room, "exit": None,
+                                                "one_way": None, "availability": "region_gate"}))
+        for step, edge in choices:
+            if step not in before:
+                before[step] = (node, edge)
+                pending.append(step)
+    raise ValueError("no_route")

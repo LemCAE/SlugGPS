@@ -1,0 +1,280 @@
+import argparse
+import asyncio
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
+import hmac
+import ipaddress
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+import uvicorn
+
+from tools.discovery import locate_game
+from .live import Receiver, Sessions
+from .maps import InstalledMapProvider, find_region_route, map_choice
+
+ROOT = Path(__file__).resolve().parents[2]
+PRIVATE = tuple(ipaddress.ip_network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+TOKEN = re.compile(r"^[A-Za-z0-9_-]{12,128}$")
+LOG = logging.getLogger("uvicorn.error")
+
+
+@dataclass(frozen=True)
+class Settings:
+    udp_port: int = 8766
+    token: str | None = None
+    stale: float = 1.5
+    disconnect: float = 6.0
+
+
+def same_origin(headers, scheme):
+    origin = headers.get("origin")
+    if not origin:
+        return True
+    try:
+        url = urlsplit(origin)
+        http_scheme = {"ws": "http", "wss": "https"}.get(scheme, scheme)
+        return url.scheme == http_scheme and url.netloc.lower() == headers.get("host", "").lower()
+    except ValueError:
+        return False
+
+
+def equal_token(expected, supplied):
+    return expected is None or (
+        supplied is not None and TOKEN.fullmatch(supplied) and hmac.compare_digest(expected, supplied)
+    )
+
+
+def create_app(provider, settings=Settings()):
+    sessions = Sessions(settings.stale, settings.disconnect)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+            lambda: Receiver(sessions), local_addr=("127.0.0.1", settings.udp_port)
+        )
+        app.state.udp_port = transport.get_extra_info("sockname")[1]
+        LOG.info("SlugGPS UDP listening on 127.0.0.1:%s", app.state.udp_port)
+        try:
+            yield
+        finally:
+            transport.close()
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.sessions = sessions
+
+    @app.middleware("http")
+    async def verify_http(request: Request, call_next):
+        if request.url.path.startswith("/api/"):
+            if not same_origin(request.headers, request.url.scheme):
+                return JSONResponse({"detail": "invalid_origin"}, status_code=403)
+            auth = request.headers.get("authorization", "").removeprefix("Bearer ")
+            if not equal_token(settings.token, auth):
+                return JSONResponse({"detail": "token_required"}, status_code=401,
+                                    headers={"Cache-Control": "no-store"})
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
+    def current():
+        state = sessions.state()
+        sample = state["telemetry"]
+        if sample is None:
+            return state
+        map_id = map_choice(sample["campaign"], sample["map_variant"])
+        state["map_id"] = map_id
+        model = sessions.active[sample["source"]].packet
+        for player, original in zip(sample["players"], model.players):
+            code = (original.region or sample["region"] or "").upper()
+            try:
+                player["mapping"] = provider.resolve(map_id, code, original, sample["game_version"])
+            except (OSError, ValueError) as exc:
+                LOG.debug("Map lookup failed for %s/%s: %s", map_id, code, exc)
+                player["mapping"] = {"precision": "unavailable"}
+        return state
+
+    @app.get("/api/health")
+    async def health():
+        return {"ok": True, "udp_bind": "127.0.0.1", "udp_port": app.state.udp_port, "map_version": provider.version,
+                "map_count": len(provider.catalog), "accepted": sessions.accepted, "rejected": sessions.rejected,
+                "ignored": sessions.ignored, "connection": sessions.state()["connection"]}
+
+    @app.get("/api/state")
+    async def state():
+        return JSONResponse(current(), headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/maps")
+    def maps():
+        return provider.maps()
+
+    @app.get("/api/maps/{map_id}/regions")
+    def regions(map_id: str):
+        items = provider.regions(map_id)
+        if items is None:
+            raise HTTPException(404, "unknown_map")
+        return items
+
+    @app.get("/api/maps/{map_id}/search")
+    def search(map_id: str, q: str, region: str = ""):
+        items = provider.regions(map_id)
+        if items is None:
+            raise HTTPException(404, "unknown_map")
+        needle = q.strip().casefold()[:96]
+        if not needle:
+            return []
+        matches = [{"region": item["id"], "name": item["name"]}
+                   for item in items if any(needle in item[key].casefold() for key in ("id", "name", "english"))]
+        # Room IDs usually start with their region. Always search the current region and gate names too.
+        for item in sorted(items, key=lambda entry: entry["id"] != region.upper()):
+            if len(matches) >= 15:
+                break
+            data = get_region(map_id, item["id"])
+            matches.extend({"region": item["id"], "room": name} for name in data["rooms"] if needle in name.casefold())
+        return matches[:15]
+
+    def get_region(map_id, code):
+        try:
+            result = provider.region(map_id, code.upper())
+        except (OSError, ValueError) as exc:
+            LOG.warning("Map load failed for %s/%s: %s", map_id, code, exc)
+            raise HTTPException(503, "map_data_invalid") from exc
+        if result is None:
+            raise HTTPException(404, "unknown_region")
+        return result
+
+    @app.get("/api/maps/{map_id}/regions/{code}")
+    def region(map_id: str, code: str):
+        return get_region(map_id, code)
+
+    @app.get("/api/maps/{map_id}/regions/{code}/layers/{layer}.png")
+    def layer_image(map_id: str, code: str, layer: int):
+        try:
+            file = provider.layer_image(map_id, code.upper(), layer)
+        except (OSError, ValueError) as exc:
+            LOG.warning("Map image failed for %s/%s/%d: %s", map_id, code, layer, exc)
+            raise HTTPException(503, "map_image_failed") from exc
+        if file is None:
+            raise HTTPException(404, "unknown_layer")
+        return FileResponse(file, media_type="image/png",
+                            headers={"Cache-Control": "private, max-age=3600"})
+
+    @app.get("/api/route")
+    def route(map_id: str, region: str, start: str, target: str, target_region: str | None = None):
+        start_region = region.upper()
+        target_region = start_region if target == "@shelter" else (target_region or start_region).upper()
+        get_region(map_id, start_region)
+        get_region(map_id, target_region)
+        try:
+            return find_region_route(provider, map_id, start_region, start.upper(), target_region,
+                                     target if target == "@shelter" else target.upper())
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.websocket("/ws/live")
+    async def live(ws: WebSocket):
+        protocols = ws.scope["subprotocols"]
+        candidate = next((item[6:] for item in protocols if item.startswith("token.")), None)
+        if not same_origin(ws.headers, ws.url.scheme) or not equal_token(settings.token, candidate):
+            await ws.close(code=1008)
+            return
+        await ws.accept(subprotocol="sluggps.v1" if "sluggps.v1" in protocols else None)
+
+        async def read_disconnect():
+            while (await ws.receive())["type"] != "websocket.disconnect":
+                pass
+
+        reader = asyncio.create_task(read_disconnect())
+        previous = None
+        try:
+            while not reader.done():
+                event = sessions.changed
+                snapshot = current()
+                sample = snapshot["telemetry"] or {}
+                key = (sample.get("session_id"), sample.get("sequence"), snapshot["connection"])
+                if key != previous:
+                    await asyncio.wait_for(ws.send_json(snapshot), timeout=3)
+                    previous = key
+                with suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(event.wait(), timeout=0.25)
+        except (WebSocketDisconnect, OSError, asyncio.TimeoutError):
+            pass
+        finally:
+            reader.cancel()
+            with suppress(asyncio.CancelledError, WebSocketDisconnect):
+                await reader
+
+    @app.get("/", include_in_schema=False)
+    async def index():
+        return FileResponse(ROOT / "web/index.html")
+
+    app.mount("/web", StaticFiles(directory=ROOT / "web"), name="web")
+    return app
+
+
+def default_lan_ip():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect(("192.0.2.1", 9))
+        return sock.getsockname()[0]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="SlugGPS map service")
+    parser.add_argument("--config", type=Path, default=ROOT / "runtime/config.json")
+    parser.add_argument("--game")
+    parser.add_argument("--lan", nargs="?", const="auto")
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--udp-port", type=int)
+    parser.add_argument("--demo", choices=("room", "tour"))
+    args = parser.parse_args()
+    try:
+        config = json.loads(args.config.read_text(encoding="utf-8-sig")) if args.config.is_file() else {}
+        game = locate_game(args.game or config.get("game_directory"))
+        provider = InstalledMapProvider(game, ROOT / "runtime/map-cache")
+        token = os.getenv("SLUGGPS_TOKEN") or config.get("access_token")
+        if token is not None and (not isinstance(token, str) or not TOKEN.fullmatch(token)):
+            raise ValueError("Access token needs 12–128 characters: A-Z, a-z, 0-9, _, -")
+        port = args.port if args.port is not None else config.get("http_port", 8765)
+        udp_port = args.udp_port if args.udp_port is not None else config.get("udp_port", 8766)
+        for number in (port, udp_port):
+            if type(number) is not int or not 1 <= number <= 65535:
+                raise ValueError("Ports must be integers from 1 to 65535")
+        bind = "127.0.0.1"
+        if args.lan:
+            bind = default_lan_ip() if args.lan == "auto" else args.lan
+            if not any(ipaddress.ip_address(bind) in network for network in PRIVATE):
+                raise ValueError("LAN binding requires a private IPv4 address on this PC")
+    except (OSError, ValueError, AttributeError) as exc:
+        parser.error(str(exc))
+    print(f"SlugGPS  http://{bind}:{port}", flush=True)
+    if not provider.catalog:
+        print("Rain World maps unavailable. Set game_directory in runtime/config.json.", flush=True)
+    simulator = None
+    try:
+        if args.demo:
+            command = [sys.executable, "-m", "tools.simulator", "--port", str(udp_port), "--scenario", args.demo]
+            if game:
+                command.extend(["--game", str(game)])
+            simulator = subprocess.Popen(command, cwd=ROOT)
+        uvicorn.run(create_app(provider, Settings(udp_port=udp_port, token=token)), host=bind, port=port,
+                    ws_max_size=4096, ws_max_queue=4, timeout_graceful_shutdown=2,
+                    proxy_headers=False, access_log=False)
+    finally:
+        if simulator and simulator.poll() is None:
+            simulator.terminate()
+            simulator.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

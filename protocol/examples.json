@@ -1,0 +1,5 @@
+[
+  {"protocol_version": 1, "type": "hello", "source": "game", "session_id": "story-a", "sequence": 0, "status": "loading", "game_version": "v1.11.8"},
+  {"protocol_version": 1, "type": "snapshot", "source": "game", "session_id": "story-a", "sequence": 37, "status": "playing", "game_version": "v1.11.8", "game_mode": "story", "campaign": "White", "map_variant": "base", "region": "SU", "cycle": 4, "rain_remaining_seconds": 174, "rain_state": "countdown", "karma": 0, "karma_cap": 4, "shelter": "SU_S01", "players": [{"id": "player--1-0", "is_local": true, "room": "SU_A22", "region": "SU", "x": 430, "y": 350, "width_tiles": 48, "height_tiles": 35, "alive": true, "in_shortcut": false, "realized": true, "food": 3, "food_required": 4, "food_max": 7}]},
+  {"protocol_version": 1, "type": "session_end", "source": "game", "session_id": "story-a", "sequence": 38, "status": "ended"}
+]

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SlugGPS</AssemblyName>
+    <RootNamespace>SlugGPS</RootNamespace>
+    <Deterministic>true</Deterministic>
+    <ManagedDir>$(RainWorldDir)/RainWorld_Data/Managed</ManagedDir>
+  </PropertyGroup>
+  <Target Name="CheckGameFiles" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(ManagedDir)/Assembly-CSharp.dll')" Text="Set RainWorldDir to the local Rain World installation." />
+    <Error Condition="!Exists('$(RainWorldDir)/BepInEx/plugins/HOOKS-Assembly-CSharp.dll')" Text="Rain World's BepInEx hook assembly is missing." />
+  </Target>
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp" HintPath="$(ManagedDir)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(ManagedDir)/UnityEngine.dll" Private="false" />
+    <Reference Include="BepInEx" HintPath="$(RainWorldDir)/BepInEx/core/BepInEx.dll" Private="false" />
+    <Reference Include="HOOKS-Assembly-CSharp" HintPath="$(RainWorldDir)/BepInEx/plugins/HOOKS-Assembly-CSharp.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101c1a">
+  <meta name="description" content="雨世界局域网实时地图">
+  <title>SlugGPS · 雨世界实时地图</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/web/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/web/styles/main.css">
+  <script src="/web/vendor/leaflet/leaflet.js" defer></script>
+  <script src="/web/src/app.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><i class="brand-mark" aria-hidden="true"></i><strong>SlugGPS</strong><span>雨世界实时地图</span></div>
+    <div class="connection">
+      <span id="source" class="source" hidden></span>
+      <span id="connection" data-state="offline" role="status"><i></i><span>正在连接</span></span>
+    </div>
+  </header>
+  <main>
+    <aside class="sidebar" aria-label="游戏状态与地图选择">
+      <section class="live">
+        <div class="section-head"><h2>当前位置</h2><span id="precision" class="precision">等待数据</span></div>
+        <div class="position-room"><span class="crosshair" aria-hidden="true">⊙</span><strong id="room">—</strong></div>
+        <div id="coords" class="coords">X — &nbsp; Y —</div>
+        <dl class="metrics">
+          <div><dt>状态</dt><dd id="game-status">—</dd></div>
+          <div><dt>周期</dt><dd id="cycle">—</dd></div>
+          <div><dt>降雨</dt><dd id="rain">—</dd></div>
+          <div><dt>饱食度</dt><dd id="food">—</dd></div>
+          <div><dt>业力</dt><dd id="karma">—</dd></div>
+          <div><dt>上次庇护</dt><dd id="shelter">—</dd></div>
+        </dl>
+      </section>
+      <section class="browse">
+        <div class="section-head"><h2>浏览地图</h2></div>
+        <div class="selectors">
+          <label>剧情<select id="campaign"></select></label>
+          <label>区域<select id="region"></select></label>
+        </div>
+        <form id="search-form" role="search">
+          <label class="sr-only" for="search">搜索区域或房间</label>
+          <div class="search-field"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="搜索区域或房间"></div>
+          <div id="results" class="results" hidden></div>
+        </form>
+      </section>
+      <section class="navigate">
+        <div class="section-head"><h2>导航</h2><button id="clear-route" class="quiet" hidden>清除</button></div>
+        <button id="near-shelter" class="shelter-button"><span class="poi-shape shelter-shape" aria-hidden="true"></span>最近庇护所</button>
+        <p id="route-note" aria-live="polite">点选地图中的房间、庇护所或业力门。</p>
+      </section>
+      <section class="options" aria-label="地图选项">
+        <label><input type="checkbox" id="spoilers"> 只显示本次探索</label>
+        <label><input type="checkbox" id="trail"> 显示移动轨迹</label>
+        <button id="access" class="quiet" hidden>设置访问令牌</button>
+      </section>
+    </aside>
+    <section class="viewport" aria-label="交互地图">
+      <div id="map"></div>
+      <div class="place" aria-live="polite">
+        <div class="place-name"><span id="region-code">—</span><h1 id="region-name">地图</h1></div>
+        <p id="region-en"></p>
+      </div>
+      <div class="map-controls" aria-label="地图工具">
+        <div class="control-stack">
+          <button id="follow" aria-pressed="true" title="开启或暂停自动跟随"><span aria-hidden="true">⌁</span>跟随</button>
+          <button id="locate" title="回到玩家位置"><span aria-hidden="true">⊙</span>定位</button>
+        </div>
+        <div class="control-stack">
+          <button id="zoom-in" aria-label="放大">+</button>
+          <button id="zoom-out" aria-label="缩小">−</button>
+          <button id="fit" title="显示整张区域地图" aria-label="显示整张区域地图">⤢</button>
+        </div>
+        <div class="control-stack">
+          <button id="theme" title="切换浅色或深色主题" aria-label="切换主题">◐</button>
+          <button id="full" title="切换全屏" aria-label="切换全屏">⛶</button>
+        </div>
+      </div>
+      <div id="map-message" class="map-message" role="status" hidden></div>
+      <div class="map-footer">
+        <div class="legend" aria-label="地图图例"><span><i class="dot"></i>玩家</span><span><i class="poi-shape shelter-shape"></i>庇护所</span><span><i class="poi-shape gate-shape"></i>业力门</span></div>
+        <div class="layer-control">
+          <label class="poi-control"><input id="poi" type="checkbox" checked> 地图标记</label>
+          <label class="sr-only" for="layer">地图层级</label>
+          <select id="layer"><option value="all">全部层级</option><option value="0">层级 1</option><option value="1">层级 2</option><option value="2">层级 3</option></select>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="statusbar"><span class="credit">Rain World © Videocult · Leaflet</span><span id="frame">等待遥测数据</span></footer>
+  <dialog id="token-dialog">
+    <form id="token-form">
+      <h2>访问 SlugGPS</h2>
+      <label for="token">访问令牌</label>
+      <input id="token" type="password" required minlength="12" maxlength="128" pattern="[A-Za-z0-9_\-]+" autocomplete="off">
+      <button type="submit">连接</button>
+    </form>
+  </dialog>
+</body>
+</html>

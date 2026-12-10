@@ -1,0 +1,7 @@
+{
+  "id": "slug.gps",
+  "name": "SlugGPS Telemetry",
+  "version": "0.1.0",
+  "authors": "SlugGPS",
+  "description": "Read-only local telemetry for SlugGPS. Sends gameplay status to the local computer over loopback UDP."
+}
