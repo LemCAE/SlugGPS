@@ -1,5 +1,6 @@
 runtime/
 datasets/navigation/*/*.zip
+!datasets/navigation/phase0-rw1.11.8-s1-1844f0dd/sluggps-navigation-phase0-rw1.11.8-s1-1844f0dd.zip
 datasets/navigation/*/report.json
 datasets/navigation/*/dataset.json.gz
 datasets/navigation/*/terrain/

@@ -8,7 +8,7 @@ ZIP 根目录内含原样封装的 `dataset.json.gz`、`terrain/*.json.gz` 和 `
 
 ## 加载
 
-使用 Python 3.11+，从含 Navigation Builder 源码的 SlugGPS 仓库根目录运行。将第一条命令中的路径指向收到的 ZIP 文件。
+使用 Python 3.11+，从 SlugGPS 仓库根目录运行。仓库已包含快照 ZIP。
 
 ```powershell
 $slugGpsSnapshot = 'datasets/navigation/phase0-rw1.11.8-s1-1844f0dd'
@@ -19,4 +19,4 @@ python -S -m navigation_builder show "$slugGpsSnapshot/unpacked" white/SB/SB_H02
 
 `navigation_builder.dataset.Dataset` 接受解包后的目录，`Dataset.rooms` 枚举剧情实例，`Dataset.room(key)` 加载单房，`Dataset.terrain(digest)` 按内容哈希加载地形。使用标准库即可读取，不需要游戏安装目录、Mod 或服务。详细格式、合成测试和全量实验约定见仓库的 `docs/NAVIGATION_BUILDER.md`。
 
-快照 ZIP 与报告是本地交付件。复制 ZIP 即可携带数据、来源说明和报告，传输时可附带同名 SHA-256 校验文件。
+云端和协作 Agent 可以直接从检出的仓库读取 ZIP。单独传输时可附带同名 SHA-256 校验文件。

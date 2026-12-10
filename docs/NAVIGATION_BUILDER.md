@@ -4,7 +4,7 @@ Phase 0 将本机 Rain World 静态资源转换为可离线加载的数据集。
 
 ## 加载版本化快照
 
-无游戏环境下做全量实验时，使用 [Phase 0 快照目录](../datasets/navigation/phase0-rw1.11.8-s1-1844f0dd/README.md)。快照基于 Rain World v1.11.8、数据格式 v1，包含原版和 Downpour 的 14 个剧情版别。将 ZIP 和同名 `.sha256` 复制到目标机器，用 SHA-256 核对 ZIP，再从 SlugGPS 仓库根目录解包并校验。数据集目录是直接包含 `dataset.json.gz` 和 `terrain/` 的目录。
+无游戏环境下做全量实验时，使用 [Phase 0 快照目录](../datasets/navigation/phase0-rw1.11.8-s1-1844f0dd/README.md)。快照基于 Rain World v1.11.8、数据格式 v1，包含原版和 Downpour 的 14 个剧情版别。检出仓库即可取得 ZIP 和同名 `.sha256`。从仓库根目录核对 SHA-256、解包并校验。数据集目录是直接包含 `dataset.json.gz` 和 `terrain/` 的目录。
 
 ```powershell
 $slugGpsSnapshot = 'datasets/navigation/phase0-rw1.11.8-s1-1844f0dd'
@@ -18,7 +18,17 @@ python -S -m navigation_builder check "$slugGpsSnapshot/unpacked"
 python -S -m navigation_builder stats "$slugGpsSnapshot/unpacked" --output runtime/navigation-builder/experiment-stats.json
 ```
 
-先跑下节的合成房间测试，再用 `show` 检查 `white/SB/SB_H02` 等真实房间。全量实验遍历 `Dataset.rooms` 的实例键。纯地形计算可按 `terrain` 哈希复用，涉及生物、环境和连接时按剧情实例处理。记录 `manifest.json` 中的 `dataset_sha256`，同时保留报告中的异常计数与实验自行排除的条目。原有 8 个 atlas 尺寸冲突和 158 个未定位的生物刷新节点均随包保留。实验结果写入 `runtime/`。ZIP、独立报告和解包数据由 Git 忽略。
+Linux 云端可从仓库根目录运行以下命令。
+
+```sh
+snapshot=datasets/navigation/phase0-rw1.11.8-s1-1844f0dd
+archive=sluggps-navigation-phase0-rw1.11.8-s1-1844f0dd.zip
+(cd "$snapshot" && sha256sum -c "$archive.sha256")
+python -m zipfile -e "$snapshot/$archive" "$snapshot/unpacked"
+python -S -m navigation_builder check "$snapshot/unpacked"
+```
+
+先跑下节的合成房间测试，再用 `show` 检查 `white/SB/SB_H02` 等真实房间。全量实验遍历 `Dataset.rooms` 的实例键。纯地形计算可按 `terrain` 哈希复用，涉及生物、环境和连接时按剧情实例处理。记录 `manifest.json` 中的 `dataset_sha256`，同时保留报告中的异常计数与实验自行排除的条目。原有 8 个 atlas 尺寸冲突和 158 个未定位的生物刷新节点均随包保留。实验结果写入 `runtime/`，独立报告和解包数据由 Git 忽略。
 
 交付时在仅复制离线加载器的临时目录中用 `python -I -S` 校验全量解包数据，并成功读取 `SB_H02` 的 204 × 78 格。原清单、地形压缩文件和统计报告已逐字节比对。
 
