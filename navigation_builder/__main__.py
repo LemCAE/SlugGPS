@@ -1,7 +1,9 @@
 import argparse
 from pathlib import Path
 import sys
+from sqlite3 import Error as SQLiteError
 
+from .compiler import compile_database, lookup_database
 from .dataset import Dataset, json_bytes, write_file, write_json
 from .debug import ascii_room, svg_room
 from .fixtures import build_fixtures
@@ -47,6 +49,17 @@ def main(argv=None):
     reach.add_argument("--throw-budget", type=int, choices=range(3), default=0)
     reach.add_argument("--allow-hazard", action="store_true")
     reach.add_argument("--output", type=Path)
+    compile_cmd = commands.add_parser("compile", help="build a versioned room reachability database")
+    compile_cmd.add_argument("dataset", type=Path)
+    compile_cmd.add_argument("output", type=Path)
+    compile_cmd.add_argument("--report", type=Path)
+    compile_cmd.add_argument("--room", action="append", default=[], help="restrict to exact instance key; repeatable")
+    compile_cmd.add_argument("--throw-budget", type=int, choices=range(3), default=0)
+    compile_cmd.add_argument("--allow-hazard", action="store_true")
+    compile_cmd.add_argument("--code-revision")
+    lookup = commands.add_parser("lookup", help="read a room from a compiled database")
+    lookup.add_argument("database", type=Path)
+    lookup.add_argument("room")
     args = parser.parse_args(argv)
     try:
         if args.command == "export":
@@ -74,6 +87,8 @@ def main(argv=None):
                 write_file(args.output, data)
             else:
                 print(data.decode("utf-8"), end="")
+        elif args.command == "lookup":
+            print(json_bytes(lookup_database(args.database, args.room)).decode("utf-8"))
         elif args.command == "fixtures":
             build_fixtures(args.source, args.output)
         else:
@@ -81,6 +96,16 @@ def main(argv=None):
             if args.command == "check":
                 dataset.check()
                 print(f"Checked {len(dataset.rooms)} room instances.")
+            elif args.command == "compile":
+                if args.report and args.report.resolve() == args.output.resolve():
+                    raise ValueError("Database and report paths must differ")
+                query = Query(args.throw_budget, args.allow_hazard)
+                result = compile_database(dataset, args.output, query, keys=args.room,
+                                          code_revision=args.code_revision)
+                if args.report:
+                    write_json(args.report, result, pretty=True)
+                else:
+                    print(json_bytes(result).decode("utf-8"))
             elif args.command == "reach":
                 result = analyze_room(dataset.room(args.room), Query(args.throw_budget, args.allow_hazard))
                 if args.output:
@@ -110,7 +135,7 @@ def main(argv=None):
                     write_file(args.output, data)
                 else:
                     print(data.decode("utf-8"), end="")
-    except (OSError, EOFError, KeyError, TypeError, ValueError) as exc:
+    except (OSError, EOFError, KeyError, SQLiteError, TypeError, ValueError) as exc:
         parser.exit(1, f"navigation_builder: {exc}\n")
 
 

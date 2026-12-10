@@ -71,3 +71,31 @@ python -S -m unittest tests.test_navigation_reachability tests.test_navigation_g
 ```
 
 八个测试通过，包含四类结果、入口或槽位映射异常、静态几何隔离的适用范围和联合资源条件。筛选 `exported` 槽位后，基线扫描 SB_H02 12 对、LF_H01 6 对、SU_A20 12 对。30 对全为 `UNKNOWN`，其中 26 对至少一端的接管超出模型，4 对未找到见证。LF_H01 另有未解析的设置模板和效果。结果只是模型覆盖情况。输出含具体槽位和目标、环境标记、查询参数、四种状态以及相应动作路径、隔离证据或未知原因。可通过 `--throw-budget 1` 或 `2` 评估额外资源，通过 `--allow-hazard` 查找接受舌草曝光的条件路径。
+
+## P7 批量数据库与诊断
+
+```sh
+PYTHONHASHSEED=0 python -S -m navigation_builder compile runtime/navigation-builder/phase0 runtime/navigation-builder/p7/full.sqlite --report runtime/navigation-builder/p7/full-report.json
+PYTHONHASHSEED=17 python -S -m navigation_builder compile runtime/navigation-builder/phase0 runtime/navigation-builder/p7/repeat.sqlite --report runtime/navigation-builder/p7/repeat-report.json
+cmp runtime/navigation-builder/p7/full.sqlite runtime/navigation-builder/p7/repeat.sqlite
+sha256sum runtime/navigation-builder/p7/full.sqlite runtime/navigation-builder/p7/repeat.sqlite
+python -S -m navigation_builder lookup runtime/navigation-builder/p7/full.sqlite white/SB/SB_H02
+python -m unittest discover -s tests -v
+```
+
+SQLite schema 1 存储模型版本、数据和代码内容哈希、每个房间的实例信息，以及按入口槽位和出口槽位检索的结果。图按地形及水位复用，出口结果还按环境条件、槽位和管口映射区分。性能数据在独立报告中。两次全量构建逐字节一致，数据库 SHA-256 为 `f72f8938df37f69c0487197b255399821332834b6db336d3e430bc819d794e4e`，结果内容 SHA-256 为 `6d121d34af4618451f9d551d83a5885644f1211b4e2c6238258335186b9466fa`。SQLite 完整性和外键检查通过。三间回归房与所有含 `REACHABLE` 对的实例均比对了 `lookup` 和单房求解结果。
+
+白猫配置以零投掷资源和避险政策扫描全部 19,403 个实例及 1,631 份唯一地形。Phase 0 的 92,286 对以物理管口计数。P7 按世界记录的 `exported` 槽位计数，有 78,726 对，均已唯一映射；这批数据还有 2,104 个断开槽位。已映射出口对仍可能缺少运动接管规则。
+
+| 状态 | 方向对数 |
+| --- | ---: |
+| REACHABLE | 11 |
+| CONDITIONAL | 2 |
+| BLOCKED | 80 |
+| UNKNOWN | 78,633 |
+
+11 对 `REACHABLE` 均来自 SI_C04 的不同剧情实例，运动计算统一使用白猫能力配置。80 对 `BLOCKED` 具有封闭静态几何的隔离证据。`UNKNOWN` 的主要原因是管口接管动作覆盖不足（61,656 对）和非标准环境（14,244 对）；其余为未找到见证（647）、环境或运动未解析（1,526）和水域模型缺失（560）。完整报告还列出 17,898 个有几何、环境或源数据诊断的实例。
+
+两次全量构建分别耗时约 24.3 和 22.9 秒，进程峰值约 249 MiB，数据库约 22.3 MiB。构建了 1,404 张按需运动图，图缓存命中 384 次，出口对结果缓存命中 17,240 次。全套 Python 测试共执行 62 项，60 项通过，两项因无本地游戏安装跳过。三份 P1 SVG 另以无头 Chromium 渲染并保存到 `runtime/navigation-builder/p1/`。本次验证覆盖离线模型、数据库和调试图。实机动作轨迹、真实成功率和假阳性或假阴性率均无现场测量。
+
+可用 `compile --room MAP_ID/REGION/ROOM` 重复指定若干实例。完整数据库和诊断保留在 Git 忽略的 `runtime/navigation-builder/p7/`。阶段提交可通过 `git log --oneline --grep='Navigation Builder P[1-7]:'` 核对。

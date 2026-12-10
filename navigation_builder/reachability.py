@@ -109,11 +109,14 @@ class Isolation:
 
 def environment_case(room):
     info = environment(room)
-    settings = (*info["effects"], *info["environment_settings"],
-                *(obj["kind"] for obj in info["placed_objects"]))
-    known_nonstandard = any(word in item.lower().replace(" ", "").replace("-", "")
-                            for item in settings for word in ("zerog", "lowgravity", "gravitydisrupt",
-                                                               "antigravity", "brokenzerog", "waterflux"))
+    effects = {token.partition("-")[0].strip().lower() for line in info["effects"]
+               for token in line.split(",")}
+    objects = {obj["kind"].lower() for i, obj in enumerate(info["placed_objects"])
+               if i not in info["excluded_placed_object_indices"]}
+    keys = {line.partition(":")[0].strip().lower() for line in info["environment_settings"]}
+    gravity = {"zerog", "brokenzerog", "lowgravity", "antigravity", "gravitydisruptor"}
+    known_nonstandard = bool(gravity & (effects | objects | keys)
+                             or any(name.startswith("waterflux") for name in effects | objects | keys))
     prerequisites = tuple(reason for reason in info["unresolved"] if reason != "water_model_missing")
     return info["water_level_tile"], known_nonstandard, prerequisites
 
@@ -150,11 +153,12 @@ class RoomSolver:
         active = [exit for exit in exits if exit.status == "exported"]
         distinct_mouths = Counter(exit.portal for exit in active if exit.portal)
         portal_targets = {exit.portal for exit in active if distinct_mouths[exit.portal] == 1}
+        usable = {portal for portal in portal_targets if self.graph.has_portal_attachment(portal)} if not nonstandard else set()
         pairs = []
         for a in active:
-            others = portal_targets - {a.portal}
+            others = usable - {a.portal}
             start = a.portal
-            paths = self._source_paths(start, others) if start in portal_targets and not nonstandard else {}
+            paths = self._source_paths(start, others) if start in usable and others else {}
             for b in active:
                 if a.slot == b.slot:
                     continue
@@ -166,9 +170,10 @@ class RoomSolver:
                     result = {"status": "UNKNOWN", "reason": "shared_portal_identity_unresolved"}
                 elif end in paths:
                     path = paths[end]
-                    used = sum(edge.resources.consumed for edge in path)
-                    needed = max(sum(edge.resources.consumed for edge in path[:i]) + edge.resources.required
-                                 for i, edge in enumerate(path))
+                    used = needed = 0
+                    for edge in path:
+                        needed = max(needed, used + edge.resources.required)
+                        used += edge.resources.consumed
                     hazards = sorted({cell for edge in path for cell in edge.hazards})
                     conditions = {}
                     if needed:
@@ -186,7 +191,7 @@ class RoomSolver:
                     reason = "no_model_witness"
                     if nonstandard:
                         reason = "nonstandard_environment"
-                    elif not self.graph.edges(start) or not self.graph.edges(end):
+                    elif start not in usable or end not in usable:
                         reason = "portal_approach_out_of_model"
                     elif water != -1:
                         reason = "water_model_missing"

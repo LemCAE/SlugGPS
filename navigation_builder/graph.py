@@ -245,6 +245,9 @@ class RoomGraph:
             for delta in (-1, 1):
                 yield from self._local(state, State(x, y + delta, CORRIDOR, state.facing), "corridor_step")
 
+    def has_portal_attachment(self, state):
+        return bool(self._mouths.get(state))
+
     def edges(self, state):
         if state not in self._edges:
             self._edges[state] = tuple(self._outgoing(state))

@@ -4,7 +4,7 @@ import unittest
 from navigation_builder.dataset import Dataset, Room, content_hash
 from navigation_builder.graph import PORTAL, Edge, State
 from navigation_builder.motion import Resources
-from navigation_builder.reachability import Exit, Query, RoomSolver, analyze_room
+from navigation_builder.reachability import Exit, Query, RoomSolver, analyze_room, environment_case
 from tests.test_navigation_collision import from_rows
 from tests.test_navigation_geometry import SNAPSHOT
 
@@ -50,6 +50,9 @@ class ReachabilityTests(unittest.TestCase):
         spend = Resources(1, 1, 1)
 
         class Chain:
+            def has_portal_attachment(self, state):
+                return state in (a, c)
+
             def edges(self, state):
                 return {a: (Edge(a, b, "throw_once", resources=spend),),
                         b: (Edge(b, c, "throw_again", resources=spend),)}.get(state, ())
@@ -64,6 +67,16 @@ class ReachabilityTests(unittest.TestCase):
         self.assertEqual(second[0]["conditions"], {"initial_throwables": 2})
         self.assertEqual(second[0]["throwables_consumed"], 2)
         self.assertEqual(second[1]["status"], "UNKNOWN")
+
+    def test_unresolved_visual_effect_remains_an_assumption(self):
+        room = portal_room("################", "#..............#",
+                           "E:O..........O:E", "################")
+        specks = Room(room.instance, room.terrain, room.room_asset,
+                      {"lines": ["Effects: ZeroGSpecks-1-0-0, "]})
+        altered = Room(room.instance, room.terrain, room.room_asset,
+                       {"lines": ["Effects: ZeroG-1-0-0, "]})
+        self.assertEqual(environment_case(specks), (-1, False, ("settings_effects_unresolved",)))
+        self.assertTrue(environment_case(altered)[1])
 
     def test_invalid_exit_mapping_is_unknown(self):
         room = portal_room("################", "#..............#",
