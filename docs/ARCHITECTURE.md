@@ -29,4 +29,5 @@ flowchart LR
 | `GET /api/map-symbols` / `GET /map-symbols/{name}.png` | 本地缓存的图标目录与图像 |
 | `GET /api/maps/{map_id}/search?q=...` | 搜索区域和房间 |
 | `GET /api/route?map_id=…&region=…&start=…&target=…&target_region=…` | 路线。最近庇护所传 `@shelter`，跨区使用 `target_region` |
+| `GET /api/route?mode=experimental&…` | 可选的 [证据式跨房间规划](ROUTE_PLANNER.md)，支持房间、槽位和位置目标 |
 | `WS /ws/live` | 实时完整快照与连接状态 |

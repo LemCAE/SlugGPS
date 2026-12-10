@@ -1,7 +1,5 @@
 from functools import lru_cache
 from hashlib import sha256
-from heapq import heappop, heappush
-from itertools import count
 from math import isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -11,6 +9,7 @@ from PIL import Image
 
 from tools.discovery import ASSETS
 from .campaigns import BASE, DLC, WATCHER, SLUGCATS, canonical_campaign, map_choice, region_groups
+from .route_search import shortest_path
 from .watcher import WatcherArchive
 REGION_LABELS = {
     "SU": "郊区", "HI": "工业区", "DS": "排水系统", "CC": "烟囱天篷",
@@ -498,19 +497,15 @@ def search_route(get_region, start_region, start, target_region, target, *, map_
     if start_tile and 0 <= start_tile[0] < room["width"] and 0 <= start_tile[1] < room["height"]:
         anchor = tuple(position(room, start_tile[0] * 20 + 10, start_tile[1] * 20 + 10))
     initial = (start_region, start, anchor)
-    before = {initial: None}
-    distances = {initial: (0, 0)}
-    order = count()
-    pending = [(0, 0, next(order), initial)]
 
-    while pending:
-        cost, hops, _, node = heappop(pending)
-        if distances[node] != (cost, hops):
-            continue
+    def is_goal(node):
+        code, room, _ = node
+        return code == target_region and (room == target or
+                                           target == "@shelter" and regions[code]["rooms"][room]["poi"] == "shelter")
+
+    def expand(node):
         code, room, entry = node
         data = regions[code]
-        if code == target_region and (room == target or target == "@shelter" and data["rooms"][room]["poi"] == "shelter"):
-            return route_result(node, before)
         choices = [(code, edge) for edge in data["connections"].get(room, []) if edge["availability"] != "blocked"]
         gate = re.fullmatch(r"GATE_([A-Z0-9]+)_([A-Z0-9]+)", room)
         if start_region != target_region and gate and code in gate.groups() and data["rooms"][room]["poi"] == "gate":
@@ -531,18 +526,19 @@ def search_route(get_region, start_region, start, target_region, target, *, map_
             arrival = edge.get("arrival")
             known = details and details.room_zone(map_id, next_code, next_room, arrival, at_exit=True)
             step = (next_code, next_room, tuple(arrival) if known else None)
-            distance = (cost + 1 + sum(TRAVERSAL_COST[condition] for condition in conditions), hops + 1)
-            if step not in distances or distance < distances[step]:
-                distances[step] = distance
-                before[step] = (node, edge, conditions)
-                heappush(pending, (*distance, next(order), step))
-    raise ValueError("no_route")
+            cost = 1 + sum(TRAVERSAL_COST[condition] for condition in conditions)
+            yield step, cost, (edge, conditions)
+
+    goal, before = shortest_path(initial, is_goal, expand)
+    if goal is None:
+        raise ValueError("no_route")
+    return route_result(goal, before)
 
 
 def route_result(node, before):
     steps, links, cautions = [node], [], []
     while before[node] is not None:
-        node, edge, conditions = before[node]
+        node, (edge, conditions) = before[node]
         steps.append(node)
         links.append(edge)
         if conditions:

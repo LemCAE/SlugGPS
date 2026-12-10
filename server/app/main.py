@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import socket
+from sqlite3 import Error as SQLiteError
 import subprocess
 import sys
 from typing import Literal
@@ -24,6 +25,7 @@ from tools.discovery import locate_game
 from .details import InstalledDetails, SAFE_SYMBOL, preview_den
 from .live import Receiver, Sessions
 from .maps import InstalledMapProvider, find_region_route, map_choice
+from .route_planner import CostWeights, Goal, Location, Options, RoomId
 
 ROOT = Path(__file__).resolve().parents[2]
 PRIVATE = tuple(ipaddress.ip_network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
@@ -57,7 +59,7 @@ def equal_token(expected, supplied):
     )
 
 
-def create_app(provider, settings=Settings()):
+def create_app(provider, settings=Settings(), *, route_planner=None):
     sessions = Sessions(settings.stale, settings.disconnect)
     details = InstalledDetails(provider)
 
@@ -250,9 +252,50 @@ def create_app(provider, settings=Settings()):
 
     @app.get("/api/route")
     def route(map_id: str, region: str, start: str, target: str, target_region: str | None = None,
-              start_tile_x: int | None = Query(default=None, ge=0), start_tile_y: int | None = Query(default=None, ge=0)):
+              start_tile_x: int | None = Query(default=None, ge=0), start_tile_y: int | None = Query(default=None, ge=0),
+              mode: Literal["legacy", "experimental"] = "legacy",
+              start_slot: int | None = Query(default=None, ge=0), target_slot: int | None = Query(default=None, ge=0),
+              target_tile_x: int | None = Query(default=None, ge=0), target_tile_y: int | None = Query(default=None, ge=0),
+              start_pose: str | None = Query(default=None, min_length=1, max_length=32),
+              target_pose: str | None = Query(default=None, min_length=1, max_length=32),
+              allow_unknown: bool = False, condition: list[str] = Query(default=[]),
+              throwables: int = Query(default=0, ge=0, le=2),
+              per_game_unit: float = Query(default=0.05, ge=0, le=1e6),
+              per_second: float = Query(default=1.0, ge=0, le=1e6),
+              per_risk_point: float = Query(default=4.0, ge=0, le=1e6),
+              crossing_cost: float = Query(default=1.0, ge=0, le=1e6),
+              missing_metrics_cost: float = Query(default=2.0, ge=0, le=1e6),
+              estimated_cost: float = Query(default=1.0, ge=0, le=1e6),
+              unknown_cost: float = Query(default=25.0, ge=0, le=1e6)):
         start_region = region.upper()
-        target_region = start_region if target == "@shelter" else (target_region or start_region).upper()
+        target_region = (target_region or start_region).upper()
+        if mode == "experimental":
+            if route_planner is None:
+                raise HTTPException(503, "experimental_route_snapshot_not_configured")
+            origin = route_location(RoomId(map_id, start_region, start.upper()),
+                                    start_slot, start_tile_x, start_tile_y, start_pose)
+            destination = route_location(RoomId(map_id, target_region, target.upper()),
+                                         target_slot, target_tile_x, target_tile_y, target_pose)
+            if target == "@shelter" and destination.kind != "room":
+                raise HTTPException(422, "shelter_goal_requires_room_scope")
+            weights = CostWeights(per_game_unit, per_second, per_risk_point, crossing_cost,
+                                  missing_metrics_cost, estimated_cost, unknown_cost)
+            options = Options(allow_unknown, frozenset(condition), throwables, weights)
+            try:
+                return route_planner.plan(origin, Goal(destination, target == "@shelter"), options)
+            except ValueError as error:
+                code = str(error)
+                if code in ("unknown_room", "unknown_portal_slot"):
+                    raise HTTPException(404, code) from error
+                if code in ("invalid_route_position", "cross_campaign_route", "invalid_route_cost"):
+                    raise HTTPException(422, code) from error
+                LOG.warning("Experimental route data failed: %s", error)
+                raise HTTPException(503, "experimental_route_data_failed") from error
+            except (OSError, SQLiteError) as error:
+                LOG.warning("Experimental route data failed: %s", error)
+                raise HTTPException(503, "experimental_route_data_failed") from error
+        if target == "@shelter":
+            target_region = start_region
         start_data = get_region(map_id, start_region)
         target_data = get_region(map_id, target_region)
         if any(data["source"] == "community_preview" for data in (start_data, target_data)):
@@ -320,6 +363,18 @@ def create_app(provider, settings=Settings()):
     return app
 
 
+def route_location(room, slot, x, y, pose):
+    if (x is None) != (y is None) or (slot is not None and x is not None):
+        raise HTTPException(422, "route_location_requires_slot_or_tile_pair")
+    if slot is not None:
+        return Location.portal(room, slot, pose or "portal")
+    if x is not None:
+        return Location(room, "position", tile=(x, y), pose=pose)
+    if pose is not None:
+        raise HTTPException(422, "route_pose_requires_slot_or_tile")
+    return Location(room)
+
+
 def default_lan_ip():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.connect(("192.0.2.1", 9))
@@ -333,9 +388,18 @@ def main():
     parser.add_argument("--lan", nargs="?", const="auto")
     parser.add_argument("--port", type=int)
     parser.add_argument("--udp-port", type=int)
+    parser.add_argument("--route-snapshot", type=Path)
+    parser.add_argument("--route-database", type=Path)
     parser.add_argument("--demo", choices=("room", "tour"))
     args = parser.parse_args()
     try:
+        if args.route_database and not args.route_snapshot:
+            raise ValueError("--route-database requires --route-snapshot")
+        route_planner = None
+        if args.route_snapshot:
+            from .route_data import load_planner
+
+            route_planner = load_planner(args.route_snapshot, args.route_database)
         config = json.loads(args.config.read_text(encoding="utf-8-sig")) if args.config.is_file() else {}
         game = locate_game(args.game or config.get("game_directory"))
         provider = InstalledMapProvider(game, ROOT / "runtime/map-cache")
@@ -352,7 +416,7 @@ def main():
             bind = default_lan_ip() if args.lan == "auto" else args.lan
             if not any(ipaddress.ip_address(bind) in network for network in PRIVATE):
                 raise ValueError("LAN binding requires a private IPv4 address on this PC")
-    except (OSError, ValueError, AttributeError) as exc:
+    except (OSError, ValueError, AttributeError, SQLiteError) as exc:
         parser.error(str(exc))
     print(f"SlugGPS  http://{bind}:{port}", flush=True)
     if not any(profile["region_count"] for profile in provider.maps()):
@@ -364,7 +428,8 @@ def main():
             if game:
                 command.extend(["--game", str(game)])
             simulator = subprocess.Popen(command, cwd=ROOT)
-        uvicorn.run(create_app(provider, Settings(udp_port=udp_port, token=token)), host=bind, port=port,
+        uvicorn.run(create_app(provider, Settings(udp_port=udp_port, token=token), route_planner=route_planner),
+                    host=bind, port=port,
                     ws_max_size=4096, ws_max_queue=4, timeout_graceful_shutdown=2,
                     proxy_headers=False, access_log=False)
     finally:
