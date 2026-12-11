@@ -165,6 +165,41 @@ python -S -m unittest tests.test_hybrid_navigation tests.test_calibrated_batch t
   - **分层累计可达**：纯几何拓扑 `12,596` 对（16.00%）→ 加普通跳跃与空中抓杆 `14,453` 对（18.36%，+1,857）→ 加投掷加速 `15,001` 对（19.05%，+548），共覆盖 `547` 份唯一地形（`REACHABLE 3,544`、`CONDITIONAL 11,457`）。
   - **阻断与安全审计**：`BLOCKED 80`（`VS_B08` 隔离反例 0 误判）；对全部 `15,001` 条可达/条件见证路径执行实体、浸水、舌草与单向下落审计，违规数为 `0`。
   - **剩余 UNKNOWN（63,645 对）**：`no_hybrid_path_with_env_assumptions` 24,779、`no_hybrid_path` 5,330、`nonstandard_environment` 14,244、`water_model_missing` 10,912、`portal_submerged_in_water` 8,380。
-- **针对性实机采集需求清单**：① `white/SU/SU_A02`（竖杆 `x=9` 横跳上左侧 `45°` 斜坡口 `(7, 19)`，补全 `PoleLeap` 与 `SlopeLanding`）；② `white/SU/SU_B07`、`VS_B08`（竖杆横跳上平台 `PoleLeap`）；③ `white/SU/SU_A34`（2–4 格竖井双墙交替蹬墙 `WallJump` 与 3 格高墙 `LedgeGrab`）；④ `white/HI/HI_C04` 底部 / `DS` 区域（水面浮泳与水跃登岸 `WaterSwim`/`WaterLeap`）。
+- **针对性实机采集需求清单（初版）**：① `white/SU/SU_A02`（竖杆 `x=9` 横跳上左侧 `45°` 斜坡口 `(7, 19)`，补全 `PoleLeap` 与 `SlopeLanding`）；② `white/SU/SU_B07`、`VS_B08`（竖杆横跳上平台 `PoleLeap`）；③ `white/SU/SU_A34`（2–4 格竖井双墙交替蹬墙 `WallJump` 与 3 格高墙 `LedgeGrab`）；④ `white/HI/HI_C04` 底部 / `DS` 区域（水面浮泳与水跃登岸 `WaterSwim`/`WaterLeap`）。
+
+### 基础移动能力清单核查、蹬墙跳扩展与全量消融（`v2`）
+
+依据 `Player.cs` 规格与 [NAVIGATION_MOVEMENT_SPEC.md](NAVIGATION_MOVEMENT_SPEC.md) 系统核查基础动作并补齐 `WallJump`、`Chimney`、`LedgeGrab`、`PoleLeap` 与 `CORRIDOR_V` 修复，对应实现与实验入口为 `navigation_builder hybrid`（`--ablation`）及 [tools/run_hybrid_ablation.py](../tools/run_hybrid_ablation.py)：
+
+- **`CORRIDOR_V` 判定审计（Phase 0 1,631 唯一地形）**：`geometry.py` 原始位标保留不动；拓扑层启用 `strict_corridor_v` 剔除 `319` 处无底部/相邻支撑且悬空跨越深坑的孤立 1 格通道桥，并修补 `888` 处保留至少一侧实体墙的 1 格 T 形旁支断点，使 1 格竖井拓扑保持连续而不新增穿坑误连。
+- **单次 `WallJump` 与对墙烟囱（`Chimney`）边界**（White 基准、`evidence_source = "source_sim_approximation"`）：
+  - `WallJump(dir)` 初始冲量 `v0=(6*dir, 8)`、`v1=(5*dir, 7)`、`jumpStun=8` ticks，`away` 单跳头块峰值 `+27.43 u`（`+1.37 t`，`t=8`, `dx=+43.04 u`），第 `+4` 格落差回落至 `+10.22 u`；单面平直光墙自蹬返回净高 `-173.2 u`（`-8.66 t`），无法自攀。
+  - 双侧连续实墙竖井在净宽 `W ∈ {2, 3, 4}` 格（`40..80 u`）时交替蹬墙每跳净升分别为 `+1.20 t`、`+1.37 t`、`+0.98 t`（`W=5` 格为 `-0.13 t`，不可稳定攀升）。拓扑阶段按连续净空竖井（`>=3` 格高）直接抽象为 `chimney_wall_jump` 通道，接入井内/井底 `<=2` 格站台与井口/壁面管口，仅在到达井壁可转出部位后衔接单次 `WallJump` 或 `LedgeGrab`。
+- **基础能力核查与待实机校准清单**：
+  - **已建模能力**：`geometric_topology_inference`（平走/匍匐、1 格台阶与 45° 斜坡、`BEAM_V`/`BEAM_H`、`CORRIDOR_V`+T 形分支、房内快捷管道、安全/单向板下落、简化管口）、`calibrated_motion_model`（`stand_tap`/`stand_hold`/`stand_jump`/`stand_run_jump`/`crouch_jump`/`pounce`/空中抓杆/`throw_pounce_*`）、`source_sim_approximation`（`chimney_wall_jump`、`wall_jump` + `CATCH_WALL`、`ledge_grab` 3 格高墙、`pole_leap` 竖杆水平跳）。
+  - **暂未纳入标准图谱且待实机校准项**：① `WallJump` 实际贴墙下滑减速与 `jumpStun=8` 连跳窗口/边距扰动；② `PoleLeap`（竖杆 `v=(6/5, 8/7)` 发射与 `noGrabCounter`）；③ `LedgeGrab` 3 格墙顶上拉余量；④ `TurnaroundBackflip`（转身空翻约 `3.8–4.0 t` 高）；⑤ `BellySlide` / `Roll` 接跳与 `45°` 斜坡着地/起跳偏移；⑥ `WaterSwim` / `WaterLeap` 水阻折减；⑦ 高级 `WallPounce` 与插矛落点。
+
+```powershell
+# SU + HI 消融对比
+python -S tools/run_hybrid_ablation.py --region SU --region HI --output-dir runtime/navigation-builder/hybrid-batch/pilot-ablations --workers 16
+
+# 全量（1,631 唯一地形 / 19,403 实例 / 78,726 玩家有向出口对，16 核）
+python -S tools/run_hybrid_ablation.py --output-dir runtime/navigation-builder/hybrid-batch/full-ablations --svg-dir runtime/navigation-builder/hybrid-batch/svg_v2 --workers 16
+python -S -m unittest tests.test_hybrid_navigation tests.test_calibrated_batch tests.test_movement_capture tests.test_movement_calibration -v
+```
+
+- **SU + HI 消融（125 唯一地形 / 1,616 实例 / 6,602 出口对）**：`baseline` `2,187`（73 地形，15.8 s）→ `corridor_fix` `2,201`（+14，15.6 s）→ `plus_chimney` `2,323`（+122，18.4 s）→ `plus_wall_jump` `2,389`（+66，20.0 s）→ `plus_ledge_grab` `2,629`（+240，23.3 s）→ `full` **`2,895`**（`+266`，较基线 `+708` / `+32.4%`，覆盖 `85/125` 地形，23.9 s；全预设审计均 `0` 违规）。
+- **全量消融（1,631 唯一地形 / 19,403 实例 / 78,726 玩家有向出口对；快照 `1844f0dd...`，`actions.json` `93549f55...`）**：
+
+| 消融档位 | 纯几何拓扑 | +Jump 累计 | +Throw 总可达/条件 | 步进增量 | 较基线总增 | 唯一地形有可达路 | 剩余 UNKNOWN | 耗时（16核） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `baseline` | 12,596 (16.00%) | 14,453 (18.36%) | 15,001 (19.05%) | +0 | +0 | 547/1,631 (33.54%) | 63,645 | 88.6 s |
+| `corridor_fix` | 12,806 (16.27%) | 14,743 (18.73%) | 15,277 (19.41%) | +276 | +276 | 551/1,631 (33.78%) | 63,369 | 92.1 s |
+| `plus_chimney` | 12,806 (16.27%) | 16,064 (20.40%) | 16,618 (21.11%) | +1,341 | +1,617 | 570/1,631 (34.95%) | 62,028 | 95.7 s |
+| `plus_wall_jump` | 12,806 (16.27%) | 17,005 (21.60%) | 17,541 (22.28%) | +923 | +2,540 | 598/1,631 (36.66%) | 61,105 | 99.7 s |
+| `plus_ledge_grab` | 12,806 (16.27%) | 18,587 (23.61%) | 19,087 (24.24%) | +1,546 | +4,086 | 630/1,631 (38.63%) | 59,559 | 105.6 s |
+| `full` (`+pole_leap`) | 12,806 (16.27%) | 21,254 (27.00%) | **21,724 (27.59%)** | +2,637 | **+6,723** | **674/1,631 (41.32%)** | 56,922 | 109.0 s |
+
+- **安全校验与全量变化**：`full` 产物 `result_content_sha256` 为 `a70aba06a116fc90cd293162552b33e20bd45634f818b0e98b2db6f46db3117a`（`154,697,728` B，`REACHABLE 4,843 / CONDITIONAL 16,881 / BLOCKED 80 / UNKNOWN 56,922`，唯一地形首实例代表样本 `6,766` 对中可达/条件由 `1,127` 增至 `1,695`）；6 档消融全部满足 `path_audit` `0` 违规且 `VS_B08` 8 对隔离边 `0` 误连通（同时打通未阻断的 `0 <-> 2` 竖杆跳）；新增路径实例如 `GATE_SU_HI`（`pole_leap_right`）、`HI_B05`（`ledge_grab + pole_leap + wall_jump_ledge_grab + chimney_w2_h6`）、`SU_A31`（`ballistic_wall_catch -> wall_jump -> chimney_w4_h4`）、`UW_A10`（`chimney_w2_h16`）。`SU_A02`（`1 -> 0` 仍需竖杆直接跳入左侧 `45°` 斜坡）与 `SU_B07` 继续如实保留 `UNKNOWN` 与实机采集对照。
 
 合成用例覆盖庇护所目标、断开槽位、错配或重用管口、分叉房内管道、生物口和未解析终端。快照回归覆盖 SU_A20 及 HI_B04 前往庇护所 HI_S03 的连接。全套 Python 测试 64 项通过，两项因缺少本地游戏安装跳过。无头 Chromium 校验了调试 SVG 的分组和目标标签。生产地图的目标映射函数以 SU_A20 快照数据返回 4 个跨房连接与各自类型的其余管口。原生产网页浏览器套件依赖本地游戏地图，当前环境缺少该输入。
