@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from navigation_builder.compiler import compile_database, lookup_database
@@ -28,7 +29,7 @@ class CompilerTests(unittest.TestCase):
             self.assertGreater(report["reuse"]["pair_cache_hits"] + report["reuse"]["graph_cache_hits"], 0)
             self.assertEqual(json_bytes(lookup_database(first, key)["pairs"]),
                              json_bytes(analyze_room(dataset.room(key))["pairs"]))
-            with sqlite3.connect(first) as connection:
+            with closing(sqlite3.connect(first)) as connection:
                 self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone(), ("ok",))
             with self.assertRaisesRegex(ValueError, "Room not in database"):
                 lookup_database(first, "white/NO/NO")
