@@ -90,6 +90,12 @@ def main(argv=None):
     hybrid_cmd.add_argument("--map", action="append", default=[])
     hybrid_cmd.add_argument("--room", action="append", default=[])
     hybrid_cmd.add_argument("--allow-hazard", action="store_true")
+    hybrid_cmd.add_argument(
+        "--ablation",
+        choices=("baseline", "corridor_fix", "plus_chimney", "plus_wall_jump", "plus_ledge_grab", "full"),
+        default="full",
+        help="select hybrid rule preset for ablation evaluation",
+    )
     hybrid_cmd.add_argument("--resume", action="store_true")
     hybrid_cmd.add_argument("--slow-seconds", type=float, default=5.0)
     hybrid_cmd.add_argument("--report", type=Path)
@@ -169,6 +175,7 @@ def main(argv=None):
                     maps=args.map,
                     keys=args.room,
                     allow_hazard=args.allow_hazard,
+                    ablation=args.ablation,
                     resume=args.resume,
                     slow_seconds=args.slow_seconds,
                     report_path=args.report,
@@ -199,6 +206,7 @@ def main(argv=None):
                     maps=args.map,
                     keys=args.room,
                     allow_hazard=args.allow_hazard,
+                    ablation=args.ablation,
                     resume=args.resume,
                     slow_seconds=args.slow_seconds,
                     report_path=args.report,

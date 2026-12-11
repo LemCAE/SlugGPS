@@ -8,12 +8,12 @@ from server.app.room_geometry import AIR, ENTRANCE, FLOOR, SLOPE, SOLID
 from .geometry import Feature
 
 # Parameterized ordinary traversal assumptions (Rain World v1.11.8 White baseline).
-HYBRID_TOPOLOGY_VERSION = 1
+HYBRID_TOPOLOGY_VERSION = 2
 
 
 @dataclass(frozen=True)
 class TopologyRules:
-    """Explicit assumptions governing ordinary geometric connectivity."""
+    """Explicit assumptions governing ordinary geometric connectivity & basic action abstractions."""
 
     max_safe_drop_tiles: int = 36  # Below White fall_stun_speed=35 u/tick (~36.39 tiles in free-fall).
     max_portal_bfs_radius: int = 3  # Bounded local search radius around each portal mouth.
@@ -21,9 +21,39 @@ class TopologyRules:
     allow_drop_through_oneway: bool = True  # Down+drop through FLOOR tiles.
     allow_corridor_v_climb: bool = True  # 1-tile wide vertical shaft CorridorClimb.
     allow_beam_adjacent_grab: bool = True  # Grabbing vertical beam from adjacent 1-tile footing.
+    strict_corridor_v: bool = True  # Filter 1-tile floating pit bridges; bridge 1-tile side T-junctions.
+    enable_chimney_wall_jump: bool = True  # Abstract 2-4 tile opposing-wall shafts into chimney channels.
+    enable_single_wall_jump: bool = True  # Single WallJump arcs from reachable wall anchors.
+    enable_ledge_grab: bool = True  # StandJump 3-tile high wall LedgeGrab onto SOLID top edge.
+    enable_pole_leap: bool = True  # Horizontal leap off vertical BEAM_V poles.
+    chimney_min_width: int = 2
+    chimney_max_width: int = 4  # White net climb > 0 for W=2..4; W=5 is -0.13 t/jump.
+    chimney_min_height: int = 3
 
 
 DEFAULT_RULES = TopologyRules()
+BASELINE_RULES = TopologyRules(
+    strict_corridor_v=False,
+    enable_chimney_wall_jump=False,
+    enable_single_wall_jump=False,
+    enable_ledge_grab=False,
+    enable_pole_leap=False,
+)
+
+
+@dataclass(frozen=True)
+class ChimneyShaft:
+    """Contiguous opposing-wall shaft climbable via alternating White WallJumps (W=2..4)."""
+
+    shaft_id: int
+    left_wall_x: int
+    right_wall_x: int
+    width_tiles: int
+    y_bot: int
+    y_top: int  # inclusive
+    interior_region_cells: tuple[tuple[int, int, int], ...]  # (x, y, region_id)
+    entry_cells: tuple[tuple[int, int, int], ...]  # (x, y, region_id) inside or <=2t below y_bot
+    top_exits: tuple[tuple[int, int, int, str], ...]  # (x, y, region_id, side: left|right|center)
 
 
 @dataclass(frozen=True)
@@ -78,6 +108,7 @@ class OrdinaryTopology:
     beam_h_cells: frozenset[tuple[int, int]]
     corridor_v_cells: frozenset[tuple[int, int]]
     reciprocal_pipes: dict[tuple[int, int], tuple[int, int]]
+    chimneys: tuple[ChimneyShaft, ...] = ()
 
 
 def _direction_label(a, b):
@@ -138,8 +169,7 @@ def extract_topology(geometry, *, water=-1, allow_hazard=False, rules=DEFAULT_RU
     flat_stand_anchors = set()
     beam_v = set()
     beam_h = set()
-    corridor_v = set()
-
+    corridor_v_raw = set()
     for x, y in passable:
         mask = geometry.at(x, y)
         if mask & Feature.BEAM_V:
@@ -147,7 +177,7 @@ def extract_topology(geometry, *, water=-1, allow_hazard=False, rules=DEFAULT_RU
         if mask & Feature.BEAM_H:
             beam_h.add((x, y))
         if rules.allow_corridor_v_climb and (mask & Feature.CORRIDOR_V):
-            corridor_v.add((x, y))
+            corridor_v_raw.add((x, y))
         if supports_footing(x, y):
             crawlable.add((x, y))
             if (x, y + 1) in passable:
@@ -157,6 +187,29 @@ def extract_topology(geometry, *, water=-1, allow_hazard=False, rules=DEFAULT_RU
                 flat_crawl_anchors.add((x, y))
                 if (x, y + 1) in passable:
                     flat_stand_anchors.add((x, y))
+
+    if rules.strict_corridor_v and rules.allow_corridor_v_climb:
+        corridor_v = set()
+        for cx, cy in corridor_v_raw:
+            raw_c = geometry.raw(cx, cy)
+            has_vert_neighbor = (cx, cy + 1) in corridor_v_raw or (cx, cy - 1) in corridor_v_raw
+            has_beam_link = (cx, cy) in beam_v or (cx, cy + 1) in beam_v or (cx, cy - 1) in beam_v
+            has_floor_or_support = (
+                (cx, cy) in crawlable
+                or (cx, cy - 1) in crawlable
+                or bool(raw_c and raw_c[0] == FLOOR)
+            )
+            if has_vert_neighbor or has_beam_link or has_floor_or_support:
+                corridor_v.add((cx, cy))
+        # Bridge 1-tile side T-junction splits inside vertical shafts that retain >=1 solid side wall.
+        for x, y in passable:
+            if (x, y) in corridor_v:
+                continue
+            if (x, y - 1) in corridor_v and (x, y + 1) in corridor_v:
+                if geometry.at(x, y) & (Feature.WALL_LEFT | Feature.WALL_RIGHT):
+                    corridor_v.add((x, y))
+    else:
+        corridor_v = corridor_v_raw
 
     # Verified reciprocal in-room player shortcuts.
     unresolved = set(geometry.anomalies.get("unresolved_internal_shortcut", ()))
@@ -259,7 +312,7 @@ def extract_topology(geometry, *, water=-1, allow_hazard=False, rules=DEFAULT_RU
             if (x, y + 1) in crawlable:
                 add_bidir((x, y), (x, y + 1), "beam")
 
-        # 4. Vertical narrow corridors (1-tile shaft with solid walls on both sides).
+        # 4. Vertical narrow corridors (1-tile shaft with solid walls on both sides, plus 1-tile T-junction).
         if (x, y) in corridor_v:
             if (x, y + 1) in corridor_v:
                 add_bidir((x, y), (x, y + 1), "corridor_v")
@@ -267,6 +320,10 @@ def extract_topology(geometry, *, water=-1, allow_hazard=False, rules=DEFAULT_RU
                 add_bidir((x, y), (x, y + 1), "corridor_v")
             if (x, y - 1) in crawlable or (x, y - 1) in beam_v:
                 add_bidir((x, y), (x, y - 1), "corridor_v")
+            if rules.strict_corridor_v and not (geometry.at(x, y) & Feature.CORRIDOR_V):
+                for dx in (-1, 1):
+                    if (x + dx, y) in crawlable and not horizontal_slope_blocked((x, y), (x + dx, y)):
+                        add_bidir((x, y), (x + dx, y), "corridor_v")
             # Corridor exit onto adjacent platform at top.
             if (x, y + 1) in passable:
                 for dx in (-1, 1):
@@ -370,6 +427,88 @@ def extract_topology(geometry, *, water=-1, allow_hazard=False, rules=DEFAULT_RU
         for (src_reg, dst_reg), (drop_tiles, src_cell, dst_cell) in sorted(best_drop.items())
     ]
 
+    chimneys = []
+    if rules.enable_chimney_wall_jump and rules.chimney_min_height >= 2:
+        shaft_id = 0
+        # Exclude slopes from interior passable slices so 45-deg corners do not masquerade as clear wall shafts.
+        open_interior = passable - set(slope_cells)
+        solid_grid = {(x, y) for x in range(w) for y in range(h) if geometry.raw(x, y) and geometry.raw(x, y)[0] == SOLID}
+        for width_w in range(rules.chimney_min_width, rules.chimney_max_width + 1):
+            for lx in range(0, w - width_w - 1):
+                rx = lx + width_w + 1
+                y = 0
+                while y < h:
+                    if (
+                        (lx, y) in solid_grid
+                        and (rx, y) in solid_grid
+                        and all((ix, y) in open_interior for ix in range(lx + 1, rx))
+                    ):
+                        y_bot = y
+                        while (
+                            y + 1 < h
+                            and (lx, y + 1) in solid_grid
+                            and (rx, y + 1) in solid_grid
+                            and all((ix, y + 1) in open_interior for ix in range(lx + 1, rx))
+                        ):
+                            y += 1
+                        y_top = y
+                        if y_top - y_bot + 1 >= rules.chimney_min_height:
+                            interior_regs = []
+                            entry_regs = []
+                            for cy in range(y_bot, y_top + 1):
+                                for cx in range(lx + 1, rx):
+                                    reg = cell_region.get((cx, cy))
+                                    if reg is not None:
+                                        interior_regs.append((cx, cy, reg))
+                                        entry_regs.append((cx, cy, reg))
+                            # Floor/stand/beam anchors 1-2 tiles below y_bot with clear vertical reach to y_bot.
+                            for cx in range(lx + 1, rx):
+                                for sy in range(max(0, y_bot - 2), y_bot):
+                                    reg = cell_region.get((cx, sy))
+                                    if reg is None:
+                                        continue
+                                    if (cx, sy) not in (standable | beam_v | beam_h | corridor_v):
+                                        continue
+                                    if all((cx, yy) in passable for yy in range(sy, y_bot + 1)):
+                                        entry_regs.append((cx, sy, reg))
+                            # Also top exits at y_top + 1 (left wall top, right wall top, or top interior overhang/beam).
+                            top_exits = []
+                            if y_top + 1 < h:
+                                if (lx + 1, y_top + 1) in passable and (reg := cell_region.get((lx, y_top + 1))) is not None:
+                                    top_exits.append((lx, y_top + 1, reg, "left"))
+                                if (rx - 1, y_top + 1) in passable and (reg := cell_region.get((rx, y_top + 1))) is not None:
+                                    top_exits.append((rx, y_top + 1, reg, "right"))
+                                for cx in range(lx + 1, rx):
+                                    if (reg := cell_region.get((cx, y_top + 1))) is not None:
+                                        top_exits.append((cx, y_top + 1, reg, "center"))
+                                    elif (
+                                        y_top + 2 < h
+                                        and (cx, y_top + 1) in passable
+                                        and (cx, y_top + 2) in (beam_v | beam_h | corridor_v)
+                                        and (reg := cell_region.get((cx, y_top + 2))) is not None
+                                    ):
+                                        top_exits.append((cx, y_top + 2, reg, "center"))
+                            if entry_regs or top_exits or any(
+                                (m[0] in (lx, rx) and y_bot <= m[1] <= y_top + 1)
+                                or (lx < m[0] < rx and m[1] == y_top + 1)
+                                for m in geometry.points(Feature.PORTAL)
+                            ):
+                                shaft_id += 1
+                                chimneys.append(
+                                    ChimneyShaft(
+                                        shaft_id=shaft_id,
+                                        left_wall_x=lx,
+                                        right_wall_x=rx,
+                                        width_tiles=width_w,
+                                        y_bot=y_bot,
+                                        y_top=y_top,
+                                        interior_region_cells=tuple(interior_regs),
+                                        entry_cells=tuple(entry_regs),
+                                        top_exits=tuple(top_exits),
+                                    )
+                                )
+                    y += 1
+
     return OrdinaryTopology(
         width=w,
         height=h,
@@ -389,6 +528,7 @@ def extract_topology(geometry, *, water=-1, allow_hazard=False, rules=DEFAULT_RU
         beam_h_cells=frozenset(beam_h),
         corridor_v_cells=frozenset(corridor_v),
         reciprocal_pipes=reciprocal_pipes,
+        chimneys=tuple(chimneys),
     )
 
 
