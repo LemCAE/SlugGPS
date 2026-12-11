@@ -6,13 +6,14 @@ using BepInEx;
 
 namespace SlugGPS
 {
-    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.2.0")]
+    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.2.1")]
     public sealed class Plugin : BaseUnityPlugin
     {
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly Meadow meadow = new Meadow();
         private Sender sender;
         private CreatureTracker creatureTracker;
+        private MovementRecorder movementRecorder;
         private RainWorldGame previousGame;
         private Snapshot lastStoryLocation;
         private string sessionId;
@@ -44,6 +45,8 @@ namespace SlugGPS
             creatureTracker = new CreatureTracker(creatureConfig);
             sampleInterval = 1d / frequency;
             sender = new Sender(port);
+            movementRecorder = new MovementRecorder(Warn);
+            On.Player.Update += AfterPlayerUpdate;
             On.RainWorld.Update += AfterUpdate;
             Logger.LogInfo($"SlugGPS telemetry enabled, 127.0.0.1:{port}, {frequency} Hz, creatures={(creatureConfig.Enabled ? $"{creatureConfig.RealizedFrequency}/{creatureConfig.AbstractFrequency} Hz" : "off")}");
         }
@@ -51,12 +54,21 @@ namespace SlugGPS
         private void OnDisable()
         {
             On.RainWorld.Update -= AfterUpdate;
+            On.Player.Update -= AfterPlayerUpdate;
+            movementRecorder?.Dispose();
+            movementRecorder = null;
             EndSession();
             sender?.Dispose();
             sender = null;
             creatureTracker = null;
             previousGame = null;
             lastStoryLocation = null;
+        }
+
+        private void AfterPlayerUpdate(On.Player.orig_Update orig, Player player, bool eu)
+        {
+            orig(player, eu);
+            movementRecorder?.Capture(player, meadow.InLobby);
         }
 
         private void AfterUpdate(On.RainWorld.orig_Update orig, RainWorld world)
@@ -75,6 +87,7 @@ namespace SlugGPS
                 if (error != null) Warn(error);
                 var process = world.processManager?.currentMainLoop;
                 var game = process as RainWorldGame;
+                movementRecorder?.Observe(game, meadow.InLobby, now);
                 if (process == null && lastStoryLocation != null) return;
                 bool sleeping = game == null && lastStoryLocation != null &&
                     (process?.ID == ProcessManager.ProcessID.SleepScreen || process?.ID == ProcessManager.ProcessID.Dream);
