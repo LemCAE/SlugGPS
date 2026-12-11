@@ -81,6 +81,21 @@ def main(argv=None):
     batch_cmd.add_argument("--report", type=Path)
     batch_cmd.add_argument("--code-revision")
     batch_cmd.add_argument("--quiet", action="store_true")
+    hybrid_cmd = commands.add_parser("hybrid", help="run topology + breakpoint hybrid navigation batch")
+    hybrid_cmd.add_argument("dataset", type=Path)
+    hybrid_cmd.add_argument("output", type=Path)
+    hybrid_cmd.add_argument("--actions", type=Path, default=Path("runtime/navigation-builder/calibration/actions.json"))
+    hybrid_cmd.add_argument("--workers", type=int, default=8)
+    hybrid_cmd.add_argument("--region", action="append", default=[])
+    hybrid_cmd.add_argument("--map", action="append", default=[])
+    hybrid_cmd.add_argument("--room", action="append", default=[])
+    hybrid_cmd.add_argument("--allow-hazard", action="store_true")
+    hybrid_cmd.add_argument("--resume", action="store_true")
+    hybrid_cmd.add_argument("--slow-seconds", type=float, default=5.0)
+    hybrid_cmd.add_argument("--report", type=Path)
+    hybrid_cmd.add_argument("--svg-dir", type=Path)
+    hybrid_cmd.add_argument("--code-revision")
+    hybrid_cmd.add_argument("--quiet", action="store_true")
     lookup = commands.add_parser("lookup", help="read a room from a compiled database")
     lookup.add_argument("database", type=Path)
     lookup.add_argument("room")
@@ -168,6 +183,39 @@ def main(argv=None):
                     "exported_slot_pairs": result["counts"]["exported_slot_pairs"],
                     "statuses": result["statuses"],
                     "calibrated_classifications": result["calibrated_classifications"],
+                    "elapsed_seconds": result["runtime"]["elapsed_seconds"],
+                }).decode("utf-8"))
+            elif args.command == "hybrid":
+                from .hybrid_solver import run_hybrid_batch
+
+                if args.report and args.report.resolve() == args.output.resolve():
+                    raise ValueError("Database and report paths must differ")
+                result = run_hybrid_batch(
+                    args.dataset,
+                    args.output,
+                    actions_path=args.actions,
+                    workers=args.workers,
+                    regions=args.region,
+                    maps=args.map,
+                    keys=args.room,
+                    allow_hazard=args.allow_hazard,
+                    resume=args.resume,
+                    slow_seconds=args.slow_seconds,
+                    report_path=args.report,
+                    svg_dir=args.svg_dir,
+                    code_revision=args.code_revision,
+                    progress=not args.quiet,
+                )
+                print(json_bytes({
+                    "output": str(args.output),
+                    "result_content_sha256": result["metadata"]["result_content_sha256"],
+                    "rooms": result["counts"]["room_instances_selected"],
+                    "terrains": result["counts"]["unique_terrains_selected"],
+                    "exported_slot_pairs": result["counts"]["exported_slot_pairs"],
+                    "exit_attach_rate": result["counts"]["exit_attach_rate"],
+                    "entry_attach_rate": result["counts"]["entry_attach_rate"],
+                    "statuses": result["statuses"],
+                    "hybrid_tiers": result["hybrid_tiers"],
                     "elapsed_seconds": result["runtime"]["elapsed_seconds"],
                 }).decode("utf-8"))
             elif args.command == "calibrate":
