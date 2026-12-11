@@ -9,6 +9,7 @@ from PIL import Image
 
 from tools.discovery import ASSETS
 from .campaigns import BASE, DLC, WATCHER, SLUGCATS, canonical_campaign, map_choice, region_groups
+from .flat_placement import improve_flat_placement
 from .route_search import shortest_path
 from .watcher import WatcherArchive
 REGION_LABELS = {
@@ -106,7 +107,7 @@ def flat_layout(rooms, origins, connections):
     for source, edges in connections.items():
         for edge in edges:
             target = edge["target"]
-            if source == target:
+            if source == target or edge.get("availability") == "blocked":
                 continue
             neighbors[source][target] = (edge.get("exit"), edge.get("arrival"), edge.get("direction"), edge.get("arrival_direction"))
             neighbors[target].setdefault(source, (edge.get("arrival"), edge.get("exit"),
@@ -131,7 +132,7 @@ def flat_layout(rooms, origins, connections):
         original_x, original_y = origins[name]
         displacement = abs(x - original_x) + abs(y - original_y)
         penalty = 0
-        for peer, (out, incoming, direction, arrival_dir) in neighbors[name].items():
+        for peer, (out, incoming, direction, arrival_dir) in sorted(neighbors[name].items()):
             other = rooms[peer]
             base_x, base_y = origins[peer]
             next_x, next_y = placed[peer][:2] if peer in placed else (base_x, base_y)
@@ -161,8 +162,7 @@ def flat_layout(rooms, origins, connections):
             choices = [clear_on_axis(origin, width, height, axis, sign) for axis in (0, 1) for sign in (-1, 1)]
             x, y = min(choices, key=lambda point: (placement_cost(name, point), point))
         placed[name] = x, y, x + width, y + height
-    left = min(box[0] for box in placed.values())
-    bottom = min(box[1] for box in placed.values())
+    left, bottom = improve_flat_placement(rooms, neighbors, placed)
     for name, (x, y, _, _) in placed.items():
         rooms[name]["flat"] = [y - bottom, x - left]
     return [[0, 0], [max(box[3] for box in placed.values()) - bottom,
@@ -343,7 +343,7 @@ class InstalledMapProvider:
             "id": code, "map_id": map_id, "english": english, "name": REGION_LABELS.get(code, english),
             "bounds": [[0, 0], [height, width]], "rooms": rooms, "connections": connections,
             "layers": [{"id": i, "image": f"{url}/{i}.png?rev={revision}"} for i in range(3)],
-            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev=2-{revision}-{layout_file.stat().st_mtime_ns}"}
+            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev=3-{revision}-{layout_file.stat().st_mtime_ns}"}
             if flat_bounds else None,
             "source": "installed_game", "version": self.version,
         }

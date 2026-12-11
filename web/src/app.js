@@ -50,7 +50,7 @@ let symbols = {};
 const savedViews = preference("mapViews", {});
 let saveViewTimer = null;
 const mapLayout = () => $("layer").value === "flat" ? "flat" : "layered";
-const viewKey = (mapId, code, layout) => `${mapId}/${code}${layout === "flat" ? "/flat" : ""}`;
+const viewKey = (mapId, code, layout) => `${mapId}/${code}${layout === "flat" ? "/flat-v3" : ""}`;
 
 const checkboxes = {poi: true, trail: true, spoilers: false, "show-geometry": true, "show-connections": true,
   "show-room-traces": false,
