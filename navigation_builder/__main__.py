@@ -67,6 +67,20 @@ def main(argv=None):
     compile_cmd.add_argument("--throw-budget", type=int, choices=range(3), default=0)
     compile_cmd.add_argument("--allow-hazard", action="store_true")
     compile_cmd.add_argument("--code-revision")
+    batch_cmd = commands.add_parser("batch", help="run parallel calibrated reachability batch analysis")
+    batch_cmd.add_argument("dataset", type=Path)
+    batch_cmd.add_argument("output", type=Path)
+    batch_cmd.add_argument("--actions", type=Path, default=Path("runtime/navigation-builder/calibration/actions.json"))
+    batch_cmd.add_argument("--workers", type=int, default=8)
+    batch_cmd.add_argument("--region", action="append", default=[])
+    batch_cmd.add_argument("--map", action="append", default=[])
+    batch_cmd.add_argument("--room", action="append", default=[])
+    batch_cmd.add_argument("--allow-hazard", action="store_true")
+    batch_cmd.add_argument("--resume", action="store_true")
+    batch_cmd.add_argument("--slow-seconds", type=float, default=5.0)
+    batch_cmd.add_argument("--report", type=Path)
+    batch_cmd.add_argument("--code-revision")
+    batch_cmd.add_argument("--quiet", action="store_true")
     lookup = commands.add_parser("lookup", help="read a room from a compiled database")
     lookup.add_argument("database", type=Path)
     lookup.add_argument("room")
@@ -126,6 +140,36 @@ def main(argv=None):
                     write_json(args.report, result, pretty=True)
                 else:
                     print(json_bytes(result).decode("utf-8"))
+            elif args.command == "batch":
+                from .calibrated_batch import run_batch
+
+                if args.report and args.report.resolve() == args.output.resolve():
+                    raise ValueError("Database and report paths must differ")
+                result = run_batch(
+                    args.dataset,
+                    args.output,
+                    actions_path=args.actions,
+                    workers=args.workers,
+                    regions=args.region,
+                    maps=args.map,
+                    keys=args.room,
+                    allow_hazard=args.allow_hazard,
+                    resume=args.resume,
+                    slow_seconds=args.slow_seconds,
+                    report_path=args.report,
+                    code_revision=args.code_revision,
+                    progress=not args.quiet,
+                )
+                print(json_bytes({
+                    "output": str(args.output),
+                    "result_content_sha256": result["metadata"]["result_content_sha256"],
+                    "rooms": result["counts"]["room_instances_selected"],
+                    "terrains": result["counts"]["unique_terrains_selected"],
+                    "exported_slot_pairs": result["counts"]["exported_slot_pairs"],
+                    "statuses": result["statuses"],
+                    "calibrated_classifications": result["calibrated_classifications"],
+                    "elapsed_seconds": result["runtime"]["elapsed_seconds"],
+                }).decode("utf-8"))
             elif args.command == "calibrate":
                 from tools.movement_calibration import local_output
                 from .calibration import run_trial
