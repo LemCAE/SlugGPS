@@ -24,9 +24,9 @@ CAPTURES = {
 
 # Reviewed windows with clean signals. The rest of the input is not assigned an action.
 REVIEWED_WINDOWS = {
+    "024742": (("walk_candidate", 537, 557), ("walk_candidate", 618, 634)),
     "025556": (("climb_candidate", 365, 415), ("climb_candidate", 535, 595)),
-    "031146": (("walk_candidate", 925, 970), ("ordinary_jump", 1781, None)),
-    "031909": (("ordinary_jump", 342, None),),
+    "031146": (("ordinary_jump", 363, None), ("walk_candidate", 926, 970), ("ordinary_jump", 1781, None)),
 }
 
 

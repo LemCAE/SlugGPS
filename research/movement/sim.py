@@ -327,12 +327,16 @@ def simulate_action(
     init_run: bool = False,
     hold_x: int = 1,
     throw_boost: int = 0,
+    throw_ticks: tuple[int, ...] = (),
     hold_back_after_stun: bool = False,
     go_through_floors: bool = False,
     max_ticks: int = 200,
     clearance_pad: float = 0.0,
 ) -> dict:
     """Simulate a representative movement template and emit full trajectory + linked endpoint."""
+    if throw_ticks and (throw_boost or len(set(throw_ticks)) != len(throw_ticks)
+                        or any(t < 1 or t > max_ticks for t in throw_ticks)):
+        raise ValueError("Scheduled throws require distinct positive flight ticks and no launch throw")
     r0 = profile.chunk0_rad
     r1 = profile.chunk1_rad
     dist_target = profile.chunk_distance
@@ -569,6 +573,13 @@ def simulate_action(
                     if inc > 0.0:
                         v[0] -= inc
 
+        # Experimental delayed recoil uses the same generic impulse as launch recoil.
+        # Position has already been integrated, so the impulse appears in velocity first.
+        throws = int(t in throw_ticks)
+        if throws:
+            v0[0] += flip * 8.0
+            v1[0] -= flip * 4.0
+
         frames.append(
             TrajectoryFrame(
                 tick=t,
@@ -585,7 +596,7 @@ def simulate_action(
                 ctrl_x=eff_x,
                 ctrl_y=ctrl_y,
                 ctrl_jmp=hold_jump,
-                ctrl_throw=0,
+                ctrl_throw=throws,
             )
         )
 

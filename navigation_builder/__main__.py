@@ -1,4 +1,5 @@
 import argparse
+import json
 from pathlib import Path
 import sys
 from sqlite3 import Error as SQLiteError
@@ -54,6 +55,10 @@ def main(argv=None):
     reach.add_argument("--throw-budget", type=int, choices=range(3), default=0)
     reach.add_argument("--allow-hazard", action="store_true")
     reach.add_argument("--output", type=Path)
+    calibration = commands.add_parser("calibrate", help="run bounded offline movement calibration")
+    calibration.add_argument("dataset", type=Path)
+    calibration.add_argument("observations", type=Path)
+    calibration.add_argument("--output", type=Path, default=Path("runtime/navigation-builder/calibration/trial.json"))
     compile_cmd = commands.add_parser("compile", help="build a versioned room reachability database")
     compile_cmd.add_argument("dataset", type=Path)
     compile_cmd.add_argument("output", type=Path)
@@ -121,6 +126,13 @@ def main(argv=None):
                     write_json(args.report, result, pretty=True)
                 else:
                     print(json_bytes(result).decode("utf-8"))
+            elif args.command == "calibrate":
+                from tools.movement_calibration import local_output
+                from .calibration import run_trial
+
+                observations = json.loads(args.observations.read_text(encoding="utf-8"))
+                write_json(local_output(args.output), run_trial(dataset, observations), pretty=True)
+                print(args.output)
             elif args.command == "reach":
                 result = analyze_room(dataset.room(args.room), Query(args.throw_budget, args.allow_hazard))
                 if args.output:
