@@ -1,5 +1,12 @@
 # 开发进度
 
+## 基于地形拓扑与关键断点的混合导航模型
+
+- 新增可选 `navigation_builder hybrid`（[hybrid_topology.py](navigation_builder/hybrid_topology.py)、[hybrid_solver.py](navigation_builder/hybrid_solver.py)），落实「普通地形用拓扑，困难地形用物理」：阶段 1 压缩双向普通通行区域（地面、1 格台阶与 `45°` 斜坡、竖/横杆、竖窄道与房内快捷管道）并保留单向受控下落边；阶段 2 独立锚定进/出管口（含 1 格悬唇、紧邻斜坡、竖向管口与单向板盖口）；阶段 3 仅跨不同区域或未接顶管口调用校准跳跃、助跑跳、空中抓杆与投掷扑跳验证；阶段 4 输出分层证据并生成代表性房间诊断 SVG。原有严格模型与网页默认导航保持不变。
+- `SU + HI` 小跑（125 唯一地形 / 1,616 实例 / 6,602 出口对）串行（35.08 s）与 8 核（12.45 s）结果哈希一致（`455a1d68...`），进出管口接入率达 `99.18%`，累计可达 `2,187` 对（33.13%，较严格基线 28 对显著提升）。
+- 16 核全量运行（1,631 唯一地形 / 19,403 实例 / 78,726 玩家出口对）耗时 `83.79 s`（数据库约 `112.3 MiB`，`result_content_sha256`：`a8c565e6...`）：进/出管口接入率 `91.35%`，累计可达 `15,001` 对（`19.05%`，覆盖 `547` 份唯一地形；纯拓扑 `12,596` → 加跳跃 `14,453` → 加投掷 `15,001`），`BLOCKED 80`（`VS_B08` 零误判），全部 `15,001` 条路径自动审计 `0` 违规。
+- 46 项离线导航与校准单元测试全部通过（`tests.test_hybrid_navigation`、`tests.test_calibrated_batch`、`tests.test_movement_*`、`tests.test_navigation_*`）。剩余 `UNKNOWN`（63,645 对）主要阻塞项已整理至 [NAVIGATION_RUN.md](NAVIGATION_RUN.md) 的针对性实机采集清单（`PoleLeap`、`WallJump`、`SlopeLanding` 与水域动作）。
+
 ## 实机动作校准批处理与全量离线分析
 
 - 新增可选 `navigation_builder batch`（`navigation_builder/calibrated_batch.py`），将 `actions.json` 实机白猫动作模板（含单矛 `+4/+5`、矛后接石 `+4/+9..+11`、双石 `+4/+10`，排除时序异常 `032112`）及 ±0.15 格起跳 / ±1 tick 出手扰动余量评估接入离线可达性图，支持按唯一地形哈希多进程并行与 SQLite `--resume` 增量恢复。原有 `compile` / `reach` / `calibrate` 与默认网页导航保持不变。

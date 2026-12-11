@@ -146,4 +146,25 @@ python -S -m unittest tests.test_calibrated_batch tests.test_movement_capture te
 - **无道具 vs 带道具**：无道具基线 `REACHABLE 11 / CONDITIONAL 2 / BLOCKED 80 / UNKNOWN 78,633`；带道具扩展后 `REACHABLE 11 / CONDITIONAL 30 / BLOCKED 80 / UNKNOWN 78,605`。细化五类分布：`有余量的模型候选 0`、`有条件候选 30`（其中 28 对稳健余量、2 对临界）、`临界 11`（`SI_C04` 原 `REACHABLE` 在扰动与 7.0 u 边距检查下标为临界）、`有证据的阻断 80`（`VS_B08` 封闭静几何隔离）、`未知 78,605`（`portal_approach_out_of_model` 61,656、`nonstandard_environment` 14,244、`unresolved_environment_or_motion` 1,526、`no_model_witness` 647、`water_model_missing` 532）。
 - **证据保留与阻塞项**：`white/SU/SU_A02`（槽 1 → 槽 0）保留模型 `UNKNOWN / portal_approach_out_of_model` 与 `024742` 实机穿行记录；`white/SU/SU_B07` 保留 4/5 首次下降接触与 5/5 完整落地差异说明。主要阻塞判定缺口：1 格悬唇与竖向管口衔接（61,656 对）、1 格窄隧道掉头与台阶下落、45° 斜坡通行、空中抓杆、水域与非标重力环境。
 
+## 基于地形拓扑与关键断点的混合导航模型
+
+可选 `hybrid` 子命令（`navigation_builder/hybrid_topology.py` 与 `navigation_builder/hybrid_solver.py`）按「普通地形用拓扑，困难地形用物理」执行四阶段离线分析并输出诊断 SVG，产物保留在 Git 忽略目录 `runtime/navigation-builder/hybrid-batch/`，不覆盖严格校准库、原 P7 库或默认网页导航数据。
+
+```powershell
+# 小跑（SU + HI 串行与 8 核并行对照）
+python -S -m navigation_builder hybrid runtime/navigation-builder/phase0 runtime/navigation-builder/hybrid-batch/pilot.sqlite --region SU --region HI --workers 8
+
+# 全量（16 核并行 + 6 个代表性房间诊断 SVG + 全路径安全审计）
+python -S -m navigation_builder hybrid runtime/navigation-builder/phase0 runtime/navigation-builder/hybrid-batch/full.sqlite --workers 16 --slow-seconds 5.0 --svg-dir runtime/navigation-builder/hybrid-batch/diagnostics
+python -S -m unittest tests.test_hybrid_navigation tests.test_calibrated_batch tests.test_movement_capture tests.test_movement_calibration -v
+```
+
+- **SU + HI 小跑（125 唯一地形 / 1,616 实例 / 6,602 出口对）**：串行（35.08 s）与 8 worker（12.45 s）`result_content_sha256` 一致（`455a1d680c031d68815877c4d83ab616f8263b4fd97adf7688f3e6a019632822`）；进管/出管接入率均达 `99.18%`（3,632 / 3,662），纯几何拓扑可达 `1,817` 对（27.52%）、加入普通跳跃 `2,051` 对（31.07%）、加入投掷扑跳 `2,187` 对（33.13%，其中 `REACHABLE 690`、`CONDITIONAL 1,497`）。
+- **全量结果（1,631 唯一地形 / 19,403 实例 / 78,726 玩家有向出口对）**：16 worker 耗时 `83.79 s`（数据库约 `112.3 MiB`，`result_content_sha256` 为 `a8c565e69edb62d7df34a6fe71323880a9076ae92a6a2a1a3714ca610c9c3465`），19 个慢地形（≥ 5 s，最慢 `SB_I01` 耗时 21.47 s）均完整产出且未静默跳过。
+  - **管口接入率**：进管 `91.35%`（38,989 / 42,683），出管 `91.35%`（38,989 / 42,683）。
+  - **分层累计可达**：纯几何拓扑 `12,596` 对（16.00%）→ 加普通跳跃与空中抓杆 `14,453` 对（18.36%，+1,857）→ 加投掷加速 `15,001` 对（19.05%，+548），共覆盖 `547` 份唯一地形（`REACHABLE 3,544`、`CONDITIONAL 11,457`）。
+  - **阻断与安全审计**：`BLOCKED 80`（`VS_B08` 隔离反例 0 误判）；对全部 `15,001` 条可达/条件见证路径执行实体、浸水、舌草与单向下落审计，违规数为 `0`。
+  - **剩余 UNKNOWN（63,645 对）**：`no_hybrid_path_with_env_assumptions` 24,779、`no_hybrid_path` 5,330、`nonstandard_environment` 14,244、`water_model_missing` 10,912、`portal_submerged_in_water` 8,380。
+- **针对性实机采集需求清单**：① `white/SU/SU_A02`（竖杆 `x=9` 横跳上左侧 `45°` 斜坡口 `(7, 19)`，补全 `PoleLeap` 与 `SlopeLanding`）；② `white/SU/SU_B07`、`VS_B08`（竖杆横跳上平台 `PoleLeap`）；③ `white/SU/SU_A34`（2–4 格竖井双墙交替蹬墙 `WallJump` 与 3 格高墙 `LedgeGrab`）；④ `white/HI/HI_C04` 底部 / `DS` 区域（水面浮泳与水跃登岸 `WaterSwim`/`WaterLeap`）。
+
 合成用例覆盖庇护所目标、断开槽位、错配或重用管口、分叉房内管道、生物口和未解析终端。快照回归覆盖 SU_A20 及 HI_B04 前往庇护所 HI_S03 的连接。全套 Python 测试 64 项通过，两项因缺少本地游戏安装跳过。无头 Chromium 校验了调试 SVG 的分组和目标标签。生产地图的目标映射函数以 SU_A20 快照数据返回 4 个跨房连接与各自类型的其余管口。原生产网页浏览器套件依赖本地游戏地图，当前环境缺少该输入。
