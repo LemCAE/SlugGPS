@@ -8,7 +8,7 @@ EVENTS = {"shortcut_enter", "shortcut_exit", "room_changed"}
 VECTORS = ("a_position", "a_velocity", "b_position", "b_velocity")
 
 
-def summarize(path):
+def summarize(path, *, observe=None):
     result = {"ticks": 0, "rooms": [], "events": [], "complete": False,
               "throw_input_ticks": 0, "throw_button_ticks": None, "actual_throws": None}
     started = False
@@ -57,6 +57,8 @@ def summarize(path):
                         "kind", "tick", "room", "from_room", "has_shortcut_tile", "shortcut_x", "shortcut_y")})
             else:
                 require(False, "unknown record type")
+            if observe is not None:
+                observe(row)
             room = row.get("room")
             if room and room not in result["rooms"]:
                 result["rooms"].append(room)
