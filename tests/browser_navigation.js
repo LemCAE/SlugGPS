@@ -27,8 +27,8 @@ async (page) => {
   });
   await page.setViewportSize({width:1280, height:800});
 
-  await page.locator("#near-shelter").click();
-  await route.filter({hasText:"前往 HI_S02"}).waitFor();
+  await page.locator("#quick-shelter").click();
+  await route.filter({hasText:"前往 HI_S02"}).waitFor({state:"attached"});
   await hint.waitFor({state:"hidden"});
   await page.locator("#follow").click();
   for (let step = 0; step < 4 && !await hint.isVisible(); step += 1) {
@@ -60,18 +60,20 @@ async (page) => {
 
   await page.locator("#follow").click();
   await stage("hibernate");
-  await route.filter({hasText:"雨眠中"}).waitFor();
+  await route.filter({hasText:"雨眠中"}).waitFor({state:"attached"});
   const sleeping = await state();
+  await page.locator("#open-navigate").click();
   await page.locator("#clear-route").click();
-  await page.locator("#near-shelter").click();
-  await route.filter({hasText:"前往 HI_S02"}).waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#quick-shelter").click();
+  await route.filter({hasText:"前往 HI_S02"}).waitFor({state:"attached"});
   await page.reload();
-  await route.filter({hasText:"雨眠中"}).waitFor();
+  await route.filter({hasText:"雨眠中"}).waitFor({state:"attached"});
   await stage("industrial-wake");
-  await route.filter({hasText:"前往 HI_S02", hasNotText:"雨眠中"}).waitFor();
+  await route.filter({hasText:"前往 HI_S02", hasNotText:"雨眠中"}).waitFor({state:"attached"});
   const awake = await state();
   assert(sleeping.telemetry.session_id !== awake.telemetry.session_id, "Wake test needs a new game session");
-  assert(await page.locator("#clear-route").isVisible(), "Destination was cleared when the new cycle began");
+  assert((await page.locator("#clear-route").getAttribute("hidden")) === null, "Destination was cleared when the new cycle began");
   assert(!errors.length, JSON.stringify(errors));
   return {roomFit:true, offscreenExit:"HI_A21", hibernationRoute:"HI_S02", nextCycle:true};
 }

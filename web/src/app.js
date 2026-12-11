@@ -43,7 +43,6 @@ try {
   const saved = JSON.parse(sessionStorage.getItem(destinationKey));
   if (saved && [saved.id, saved.map, saved.region].every(value => typeof value === "string" && value)) destination = saved;
 } catch { /* Navigation works without browser storage. */ }
-renderDestination();
 let visited = new Map(), track = [], trackedSession = null, lastTrackSeq = null, drawn = "";
 let searchVersion = 0;
 let followedRoom = null;
@@ -498,12 +497,17 @@ function updateStatus() {
   setText("source", packet?.source === "simulator" ? "模拟模式" : "真实游戏");
   setText("room", player?.room || "—");
   setText("hud-room", player?.room || "等待位置");
+  setText("top-room", player?.room || "等待位置");
   setText("coords", player?.mapping?.precision === "shortcut" ? `管道格 X ${player.shortcut_tile_x}  Y ${player.shortcut_tile_y}`
     : `X ${player?.x?.toFixed(1) ?? "—"}  Y ${player?.y?.toFixed(1) ?? "—"}`);
   setText("precision", player ? precisionNames[player.mapping?.precision] || "地图不支持" : "等待位置");
   const motion = activeStatus(packet?.status) && player?.alive === false ? "已死亡" :
     activeStatus(packet?.status) && player?.in_shortcut ? "通过管道" : statusNames[packet?.status];
   const mode = gameModes[packet?.game_mode];
+  const compactMotion = packet?.status === "hibernating" ? "雨眠" :
+    connection === "live" && (packet?.status === "paused" || player?.in_shortcut || player?.alive === false) ? motion : "";
+  setText("top-motion", compactMotion);
+  $("top-motion").hidden = !compactMotion;
   setText("game-status", motion ? [motion, mode].filter(Boolean).join(" · ") : "—");
   setText("cycle", packet?.cycle ?? "—");
   const seconds = Math.floor(packet?.rain_remaining_seconds ?? 0);
@@ -615,16 +619,78 @@ function connect() {
     if (transport === "locked") return;
     transport = "reconnecting";
     updateStatus();
+    if (destination) refreshRoute();
     draw();
     reconnectTimer = setTimeout(connect, retryDelay);
     retryDelay = Math.min(6000, retryDelay * 1.6);
   };
 }
 
+let browseTarget = null;
+const routeCautions = {unverified: "房内通路未确认", movement: "确认跳跃或攀爬条件", ascent: "上行需确认落脚或攀爬条件",
+  worm_grass: "舌草路段", rain_deer: "舌草路段可能需要雨鹿"};
+
+function updateGuide(message = "等待定位") {
+  $("quick-shelter").hidden = Boolean(destination);
+  $("guide").hidden = !destination;
+  if (!destination) return;
+  const next = route?.rooms[1] ?? route?.transition?.region;
+  const exit = (route?.links[0] ?? route?.transition)?.exit;
+  const terminal = route?.steps.at(-1)?.room;
+  const label = terminal ?? (destination.id === "@shelter" ? "最近庇护所" : destination.id);
+  const hibernating = lastState?.telemetry?.status === "hibernating";
+  const conditions = route?.cautions?.find(entry =>
+    entry.room === route.rooms[0] && entry.region === route.region)?.conditions ?? [];
+  const caution = ["rain_deer", "worm_grass", "ascent", "movement", "unverified"]
+    .find(condition => conditions.includes(condition));
+  const shortCaution = {rain_deer: "可能需要雨鹿", worm_grass: "舌草路段", ascent: "上行待确认",
+    movement: "动作待确认", unverified: "房内通路未确认"};
+  setText("guide-kind", next ? "下一根管" : "目的地");
+  setText("guide-next", next ? `→ ${next}` : label);
+  setText("guide-confidence", route ? "地图估计" : message);
+  const meta = route && next
+    ? [`终点 ${label}`, `${route.total_steps} 次换房`, hibernating ? "雨眠 · 按最后位置" :
+        route.transition && !route.rooms[1] ? "业力门 · 需确认通行" :
+        shortCaution[caution] ?? "通行待确认",
+        !exit ? "缺少管口坐标" : null].filter(Boolean).join(" · ")
+    : route ? "已在目标房间" : "目的地已保留";
+  setText("guide-meta", meta);
+  $("guide-exit").disabled = !next || !exit;
+}
+
+function renderRouteSteps() {
+  const list = $("route-steps");
+  const details = $("route-steps-panel");
+  list.replaceChildren();
+  details.hidden = !route;
+  if (!route) {
+    details.open = false;
+    return;
+  }
+  for (const {region, room} of route.steps) {
+    const row = document.createElement("li");
+    row.textContent = `${region} / ${room}`;
+    const conditions = route.cautions?.find(entry => entry.region === region && entry.room === room)?.conditions ?? [];
+    if (conditions.length) {
+      const note = document.createElement("span");
+      note.textContent = conditions.map(condition => routeCautions[condition]).filter(Boolean).join(" · ");
+      row.append(note);
+    }
+    list.append(row);
+  }
+}
+
+function routeMessage(text, guideMessage) {
+  setText("route-note", text);
+  updateGuide(guideMessage);
+  renderRouteSteps();
+}
+
 function renderDestination() {
   $("clear-route").hidden = !destination;
   $("hud-destination").hidden = !destination;
   if (destination) setText("hud-destination", destination.id === "@shelter" ? "庇护所" : destination.id);
+  updateGuide();
 }
 
 function saveDestination() {
@@ -635,14 +701,15 @@ function saveDestination() {
   renderDestination();
 }
 
-async function setDestination(id) {
-  if (!chart.data) return;
-  destination = {id, map: chart.data.map_id, region: chart.data.id};
+async function setDestination(id, targetMap = chart.data?.map_id, targetRegion = chart.data?.id) {
+  if (!targetMap || !targetRegion) return;
+  destination = {id, map: targetMap, region: targetRegion};
   route = null;
   lastRouteKey = "";
   routeVersion += 1;
   saveDestination();
   chart.renderRoute(null);
+  routeMessage("正在更新路线。", "计算中");
   await refreshRoute();
 }
 
@@ -653,7 +720,7 @@ function clearRoute() {
   routeVersion += 1;
   saveDestination();
   chart.renderRoute(null);
-  setText("route-note", "点选地图中的房间、庇护所或业力门。");
+  routeMessage("在地图上点选房间，或先查房再设为目的地。");
 }
 
 async function refreshRoute() {
@@ -664,8 +731,13 @@ async function refreshRoute() {
   const mapId = lastState?.map_id;
   if (!destination || !start || !mapId || !region || lastState.connection !== "live" || transport !== "connected" ||
       (!hibernating && !activeStatus(packet?.status))) {
+    if (lastRouteKey || route) {
+      routeVersion += 1;
+      route = null;
+      chart.renderRoute(null);
+    }
     lastRouteKey = "";
-    setText("route-note", "等待实时定位后计算路线。");
+    routeMessage("等待实时定位后计算路线。", lastState?.connection === "stale" ? "位置已过期" : "等待定位");
     return;
   }
   if (primary.mapping?.precision === "unavailable") {
@@ -675,7 +747,7 @@ async function refreshRoute() {
       route = null;
       chart.renderRoute(null);
     }
-    setText("route-note", "当前位置缺少地图数据。");
+    routeMessage("当前位置缺少地图数据。", "缺少地图");
     return;
   }
   if (destination.map !== mapId || (destination.id === "@shelter" && destination.region !== region)) {
@@ -688,7 +760,7 @@ async function refreshRoute() {
       lastRouteKey = "";
       routeVersion += 1;
       chart.renderRoute(null);
-      setText("route-note", "目标和玩家处于不同剧情，请重新选择目标。");
+      routeMessage("目标和玩家处于不同剧情，请重新选择目标。", "剧情不同");
       return;
     }
   }
@@ -714,7 +786,7 @@ async function refreshRoute() {
     if (request !== routeVersion) return;
     if ($("spoilers").checked && result.steps.some(({region: code, room}) => !visited.get(mapId + "/" + code)?.has(room))) {
       route = null;
-      setText("route-note", "这条路线经过本次未探索的房间。可关闭探索筛选查看。");
+      routeMessage("这条路线经过本次未探索的房间。可关闭探索筛选查看。", "探索筛选");
     } else {
       route = {...result, map: mapId, region};
       const next = result.rooms[1];
@@ -723,16 +795,14 @@ async function refreshRoute() {
       const hint = exit && room ? `，出口位于房间内 (${Math.round((exit[1] - room.x) * 20)}, ${Math.round((exit[0] - room.y) * 20)})` : "";
       const goal = result.steps.at(-1);
       const crossing = result.transition ? `经 ${result.transition.gate} 前往 ${result.transition.region}。` : "";
-      const cautionNames = {movement: "确认跳跃或攀爬条件", ascent: "上行需确认落脚或攀爬条件",
-        worm_grass: "舌草路段", rain_deer: "舌草路段可能需要雨鹿"};
       const severity = {movement: 1, ascent: 2, worm_grass: 3, rain_deer: 4};
       const priority = entry => Math.max(0, ...entry.conditions.map(condition => severity[condition] ?? 0));
       const cautions = (result.cautions ?? []).filter(entry => priority(entry) > 0).sort((a, b) => priority(b) - priority(a))
-        .slice(0, 3).map(({room: name, conditions}) => `${name} · ${conditions.map(c => cautionNames[c]).filter(Boolean).join("、")}`);
+        .slice(0, 3).map(({room: name, conditions}) => `${name} · ${conditions.map(c => routeCautions[c]).filter(Boolean).join("、")}`);
       if (result.cautions?.some(entry => entry.conditions.includes("unverified"))) cautions.push("部分房内通路缺少数据");
       const advisory = cautions.length ? cautions.join("；") + "。" : "通行条件请在游戏内确认。";
       const location = hibernating ? "雨眠中，按最后确认的位置规划。" : "";
-      setText("route-note", location + (next ? `前往 ${goal.room} · ${result.total_steps} 次换房。下一站 ${next}${hint}。${crossing}${advisory}`
+      routeMessage("地图估计 · " + location + (next ? `前往 ${goal.room} · ${result.total_steps} 次换房。下一站 ${next}${hint}。${crossing}${advisory}`
         : crossing ? crossing + advisory : `已在目标房间 ${start}。`));
     }
     if (chart.data?.id === region && chart.data.map_id === mapId) chart.renderRoute(route);
@@ -740,9 +810,10 @@ async function refreshRoute() {
     if (request !== routeVersion) return;
     route = null;
     chart.renderRoute(null);
-    setText("route-note", error.message === "community_preview_no_route" ? "守望者社区预览仅支持地图浏览和房间级定位。" :
+    routeMessage(error.message === "community_preview_no_route" ? "守望者社区预览仅支持地图浏览和房间级定位。" :
       error.message === "unknown_room" ? "当前位置或目标房间缺少地图数据。" :
-      error.message === "no_route" ? "从当前位置未找到可连通的路线，请检查所在通路。" : "无法获取路线，请检查服务连接。");
+      error.message === "no_route" ? "从当前位置未找到可连通的路线，请检查所在通路。" : "无法获取路线，请检查服务连接。",
+      error.message === "no_route" ? "未找到路线" : "路线不可用");
   }
 }
 
@@ -773,6 +844,9 @@ async function search() {
     button.textContent = result.room ? `${result.room} · ${result.region}` : `${result.region}  ${result.name}`;
     button.addEventListener("click", () => {
       setFollow(false);
+      browseTarget = result.room ? {id: result.room, map: selection.map, region: result.region} : null;
+      $("plan-room").hidden = !browseTarget;
+      if (browseTarget) setText("plan-room", `设为目的地 · ${browseTarget.id}`);
       $("search").value = "";
       list.hidden = true;
       loadRegion(selection.map, result.region, true, result.room);
@@ -834,7 +908,10 @@ $("fit").addEventListener("click", () => {
 const panelNames = {live: "当前位置", browse: "浏览地图", navigate: "导航"};
 const hudPanels = Object.keys(panelNames).map(id => ({id, home: $("home-" + id), content: $("panel-" + id),
   hud: $("hud-" + id), setting: $("dock-" + id), button: document.querySelector(`[data-dock="${id}"]`)}));
-let sidebarCollapsed = preference("sidebarCollapsed", false);
+let sidebarCollapsed = preference("sidebarCollapsed", true);
+let activePanel = "all";
+let panelTrigger = null;
+const panelButtons = Object.keys(panelNames).map(id => [id, $("open-" + id)]);
 const dockedPanels = preference("dockedPanels", {});
 
 function renderSidebar() {
@@ -857,6 +934,12 @@ function renderSidebar() {
   }
   $("map-hud").hidden = count === 0;
   const hidden = sidebarCollapsed || count === hudPanels.length;
+  document.body.dataset.panel = activePanel;
+  setText("drawer-title", panelNames[activePanel] || "地图面板");
+  for (const [id, trigger] of panelButtons) {
+    const hud = $("hud-" + id);
+    trigger.setAttribute("aria-expanded", String(hud.hidden ? !hidden && (activePanel === id || activePanel === "all") : hud.open));
+  }
   document.body.dataset.sidebar = hidden ? "hidden" : "shown";
   $("toggle-sidebar").setAttribute("aria-expanded", String(!hidden));
   $("toggle-sidebar").setAttribute("aria-label", hidden ? "显示侧栏" : "折叠侧栏");
@@ -864,6 +947,7 @@ function renderSidebar() {
 }
 
 function dockPanel(id, docked) {
+  if (docked && activePanel === id) sidebarCollapsed = true;
   dockedPanels[id] = docked;
   save("dockedPanels", dockedPanels);
   renderSidebar();
@@ -874,40 +958,105 @@ for (const {id, hud, setting, button} of hudPanels) {
   button.addEventListener("click", () => {
     const docked = hud.hidden;
     if (!docked) {
+      activePanel = id;
+      panelTrigger = $("open-" + id);
       sidebarCollapsed = false;
       save("sidebarCollapsed", false);
     }
     dockPanel(id, docked);
     (docked ? hud.firstElementChild : button).focus();
   });
-  hud.addEventListener("toggle", () => { if (hud.open) $("layer-panel").open = false; });
+  hud.addEventListener("toggle", () => {
+    if (hud.open) {
+      $("layer-panel").open = false;
+      if (!sidebarCollapsed) closeSidebar(false);
+    }
+    renderSidebar();
+  });
 }
 $("layer-panel").addEventListener("toggle", () => {
-  if ($("layer-panel").open) hudPanels.forEach(({hud}) => { hud.open = false; });
+  if ($("layer-panel").open) {
+    $("view-tools").open = false;
+    hudPanels.forEach(({hud}) => { hud.open = false; });
+    if (!sidebarCollapsed) closeSidebar(false);
+  }
+});
+function closeSidebar(restoreFocus = true) {
+  sidebarCollapsed = true;
+  renderSidebar();
+  if (restoreFocus) panelTrigger?.focus();
+}
+
+for (const [id, trigger] of panelButtons) {
+  trigger.addEventListener("click", () => {
+    const hud = $("hud-" + id);
+    $("layer-panel").open = false;
+    $("view-tools").open = false;
+    if (!hud.hidden) {
+      const open = !hud.open;
+      hud.open = open;
+      if (open) (id === "browse" ? $("search") : hud.querySelector("summary")).focus();
+      return;
+    }
+    if (!sidebarCollapsed && activePanel === id) {
+      closeSidebar();
+      return;
+    }
+    hudPanels.forEach(({hud}) => { hud.open = false; });
+    activePanel = id;
+    panelTrigger = trigger;
+    sidebarCollapsed = false;
+    renderSidebar();
+    if (id === "browse") $("search").focus();
+    else $("close-sidebar").focus();
+  });
+}
+$("close-sidebar").addEventListener("click", () => closeSidebar());
+$("view-tools").addEventListener("toggle", () => {
+  if (!$("view-tools").open) return;
+  $("layer-panel").open = false;
+  hudPanels.forEach(({hud}) => { hud.open = false; });
 });
 renderSidebar();
 $("toggle-sidebar").addEventListener("click", () => {
+  panelTrigger = $("view-tools").querySelector("summary");
+  activePanel = "all";
   sidebarCollapsed = !sidebarCollapsed;
   save("sidebarCollapsed", sidebarCollapsed);
+  $("view-tools").open = false;
   renderSidebar();
+  if (!sidebarCollapsed) $("close-sidebar").focus();
+  else panelTrigger.focus();
 });
 function immersive(enabled) {
   document.body.dataset.immersive = String(enabled);
   $("immersive").setAttribute("aria-pressed", String(enabled));
   $("immersive").setAttribute("aria-label", enabled ? "退出纯地图模式" : "进入纯地图模式");
+  $("view-tools").open = enabled;
   if (enabled) {
     $("layer-panel").open = false;
     hudPanels.forEach(({hud}) => { hud.open = false; });
   }
+  chart.updateRouteHint();
 }
-$("immersive").addEventListener("click", () => immersive(document.body.dataset.immersive !== "true"));
+$("immersive").addEventListener("click", () => {
+  const enabled = document.body.dataset.immersive !== "true";
+  immersive(enabled);
+  if (!enabled) $("view-tools").querySelector("summary").focus();
+});
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape" || $("token-dialog").open) return;
-  const open = hudPanels.find(({hud}) => hud.open)?.hud ?? ($("layer-panel").open ? $("layer-panel") : null);
+  if (document.body.dataset.immersive === "true") {
+    immersive(false);
+    $("view-tools").querySelector("summary").focus();
+    return;
+  }
+  const open = [$("layer-panel"), $("view-tools"), ...hudPanels.map(({hud}) => hud)].find(panel => panel.open);
   if (open) {
     open.open = false;
     open.firstElementChild.focus();
-  } else immersive(false);
+  } else if (!sidebarCollapsed && document.body.dataset.immersive !== "true") closeSidebar();
+  else immersive(false);
 });
 $("theme").addEventListener("click", () => {
   const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
@@ -923,11 +1072,15 @@ $("full").addEventListener("click", async () => {
   } catch { showMessage("当前浏览器的网页全屏不可用。"); }
 });
 $("campaign").addEventListener("change", (event) => {
+  browseTarget = null;
+  $("plan-room").hidden = true;
   save("campaign", event.target.value);
   setFollow(false);
   loadRegion(event.target.value, preference(`region.${event.target.value}`, null));
 });
 $("region").addEventListener("change", (event) => {
+  browseTarget = null;
+  $("plan-room").hidden = true;
   save(`region.${selection.map}`, event.target.value);
   setFollow(false);
   loadRegion(selection.map, event.target.value, true);
@@ -941,6 +1094,22 @@ $("layer").addEventListener("change", (event) => {
 });
 $("spoilers").addEventListener("change", () => { lastRouteKey = ""; if (destination) refreshRoute(); });
 $("near-shelter").addEventListener("click", () => setDestination("@shelter"));
+$("quick-shelter").addEventListener("click", () => setDestination("@shelter"));
+$("guide-exit").addEventListener("click", async () => {
+  if (!route) return;
+  if (chart.data?.id !== route.region || chart.data?.map_id !== route.map) {
+    await loadRegion(route.map, route.region);
+  }
+  chart.showNextExit();
+});
+$("plan-room").addEventListener("click", () => {
+  if (!browseTarget) return;
+  setDestination(browseTarget.id, browseTarget.map, browseTarget.region);
+  $("hud-browse").open = false;
+  closeSidebar(false);
+  if (playerOnChart()) setFollow(true, true);
+  $("open-navigate").focus();
+});
 $("clear-route").addEventListener("click", clearRoute);
 $("search").addEventListener("input", search);
 $("search-form").addEventListener("submit", (event) => {
@@ -956,4 +1125,5 @@ $("token-form").addEventListener("submit", (event) => {
   $("token-dialog").close();
   boot();
 });
+renderDestination();
 boot();

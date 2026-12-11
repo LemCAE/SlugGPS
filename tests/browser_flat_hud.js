@@ -13,9 +13,11 @@ async (page) => {
     if (await panel.evaluate(element => element.open) !== open) await panel.locator(":scope > summary").click();
   };
   const search = async room => {
+    if (!await page.locator("#search").isVisible()) await page.locator("#open-browse").click();
     await page.locator("#search").fill(room);
     await page.locator("#results button").filter({hasText: room}).first().click();
     await page.locator(`#map[data-focused-room="${room}"]`).waitFor();
+    await page.keyboard.press("Escape");
   };
   const imageState = () => page.locator("#map img.leaflet-image-layer").evaluateAll(images => images.map(image =>
     [image.src, getComputedStyle(image).opacity, getComputedStyle(image.parentElement).zIndex]));
@@ -49,8 +51,8 @@ async (page) => {
   await page.locator("#layer").selectOption("flat");
   await page.locator('#map[data-map-layout="flat"] .leaflet-terrain-flat-pane img').waitFor();
   assert(await page.locator("#map img.leaflet-image-layer").count() === 1, "Flat mode retained depth imagery");
-  await page.locator("#near-shelter").click();
-  await routeNote.filter({hasText: "前往 HI_S02"}).waitFor();
+  await page.locator("#quick-shelter").click();
+  await routeNote.filter({hasText: "前往 HI_S02"}).waitFor({state:"attached"});
   const endpoints = [["HI_C04", "52:40"], ["HI_A21", "20:27"], ["HI_A21", "22:10"], ["HI_S02", "23:19"]];
   const errorInPixels = [];
   for (const [index, [room, id]] of endpoints.entries()) {
@@ -109,6 +111,7 @@ async (page) => {
   await page.screenshot({path: evidence + "/flat-industrial-route.png", animations: "disabled"});
   passed.push("Flat Industrial Complex route endpoints align with four exit tiles, including the shelter entrance");
 
+  await page.locator("#open-live").click();
   await page.locator('[data-dock="live"]').click();
   await page.locator("#hud-live summary").getByText("HI_C04").waitFor();
   assert(await page.locator("#sidebar #panel-live").count() === 0, "Position panel duplicated");
@@ -122,6 +125,7 @@ async (page) => {
   await page.locator("#hud-browse #campaign").waitFor();
   await page.locator('#hud-browse [data-dock="browse"]').click();
   assert(await page.locator("#sidebar #panel-browse").count() === 1, "Browse panel did not restore");
+  await page.locator("#view-tools > summary").click();
   await page.locator("#toggle-sidebar").click();
   assert(!await page.locator("#hud-navigate").isVisible(), "Closing the sidebar enabled the navigation HUD");
   await settings(true);
@@ -129,14 +133,16 @@ async (page) => {
   await settings(false);
   await page.locator("#hud-navigate summary").getByText("庇护所").waitFor();
   await page.locator("#hud-navigate summary").click();
-  await routeNote.filter({hasText: "前往 HI_S02"}).waitFor();
+  await routeNote.filter({hasText: "前往 HI_S02"}).waitFor({state:"attached"});
   await page.keyboard.press("Escape");
   await page.screenshot({path: evidence + "/flat-map-hud.png", animations: "disabled"});
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.sidebar === "hidden" && document.querySelector("#layer").value === "flat");
+  await page.locator("#view-tools > summary").click();
   await page.locator("#toggle-sidebar").click();
   passed.push("Individual and global HUD collapse, same live data, preferences restored");
 
+  if (!await page.locator("#campaign").isVisible()) await page.locator("#open-browse").click();
   await page.locator("#campaign").selectOption("white");
   await page.locator('#region option[value="SU"]').waitFor({state: "attached"});
   await page.locator("#region").selectOption("SU");
@@ -159,7 +165,7 @@ async (page) => {
   await page.locator("#show-exits").check();
   await settings(false);
   await page.setViewportSize({width: 390, height: 844});
-  await page.locator("#toggle-sidebar").click();
+  await page.keyboard.press("Escape");
   await page.locator("#hud-live summary").waitFor();
   assert(await page.evaluate(() => document.body.scrollWidth <= document.documentElement.clientWidth), "Portrait overflow");
   await page.screenshot({path: evidence + "/flat-map-hud-phone.png", animations: "disabled"});

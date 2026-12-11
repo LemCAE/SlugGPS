@@ -42,7 +42,7 @@ async (page) => {
     }
   };
   const images = (target) => target.waitForFunction(() =>
-    [...document.querySelectorAll(".leaflet-image-layer")].filter(image => image.naturalWidth > 0).length === 3);
+    [...document.querySelectorAll("img.leaflet-image-layer")].filter(image => image.naturalWidth > 0).length === 3);
   const marker = (target) => target.locator(".slug-marker").first();
   const geometry = async (target) => target.evaluate(() => ({
     viewport: [innerWidth, innerHeight],
@@ -69,10 +69,12 @@ async (page) => {
   await page.waitForFunction((previous) => document.querySelector(".slug-marker")?.style.transform !== previous, before);
   passed.push("实际地图、本地资源、模拟状态与实时标记");
 
+  await page.locator("#open-browse").click();
   await page.locator("#search").fill("SU_A23");
   await page.locator("#results button").filter({hasText: "SU_A23"}).first().waitFor();
   await page.locator("#search").clear();
-  await page.locator("#near-shelter").click();
+  await page.keyboard.press("Escape");
+  await page.locator("#quick-shelter").click();
   await text(page, "route-note", "SU_S01");
   assert(await page.locator(".leaflet-overlay-pane canvas").count() > 0, "Map vectors missing");
   await page.screenshot({path: evidence + "/desktop-1920x1080.png"});
@@ -114,17 +116,19 @@ async (page) => {
       requestAnimationFrame(next);
     }));
     await tablet.locator("#layer").selectOption("1");
-    await tablet.waitForFunction(() => document.querySelectorAll(".leaflet-image-layer").length === 1);
+    await tablet.waitForFunction(() => document.querySelectorAll("img.leaflet-image-layer").length === 1);
     await tablet.locator("#layer").selectOption("all");
     await tablet.locator("#layer-panel > summary").click();
     await tablet.locator("#spoilers").check();
-    await tablet.waitForFunction(() => document.querySelectorAll(".leaflet-image-layer").length === 0);
+    await tablet.waitForFunction(() => document.querySelectorAll("img.leaflet-image-layer").length === 0);
     await tablet.locator("#spoilers").uncheck();
     await tablet.locator("#layer-panel > summary").click();
     await images(tablet);
+    await tablet.locator("#view-tools > summary").click();
     await tablet.locator("#theme").click();
     assert(await tablet.locator("html").getAttribute("data-theme") === "light", "Light palette switch");
     await tablet.locator("#theme").click();
+    await tablet.keyboard.press("Escape");
     passed.push("横屏触控与双指缩放、图层、探索筛选、主题");
     await page.bringToFront();
 

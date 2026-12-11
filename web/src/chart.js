@@ -45,15 +45,16 @@ export class Chart {
       crs: L.CRS.Simple, minZoom: -5, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5,
       zoomControl: false, attributionControl: false, preferCanvas: true
     }).setView([0, 0], 0);
-    this.map.on("dragstart boxzoomstart", onDrag);
-    this.routeHint = document.getElementById("route-edge");
-    this.routeHint.addEventListener("click", () => {
-      if (!this.nextExit) return;
+    this.map.on("dragstart boxzoomstart", () => {
+      clearTimeout(this.clickTimer);
       onDrag();
-      this.map.setView(this.nextExit.point, this.map.getZoom(), {animate: false});
     });
+    this.routeHint = document.getElementById("route-edge");
+    this.routeHint.addEventListener("click", () => this.showNextExit());
+    this.onManualMove = onDrag;
     this.map.on("move zoom resize", this.updateRouteHint, this);
     this.map.on("zoomstart", () => {
+      clearTimeout(this.clickTimer);
       this.zooming = true;
       if (!this.fittingRoom) this.followFitRoom = null;
     });
@@ -163,7 +164,7 @@ export class Chart {
     const rooms = Object.values(this.data.rooms);
     const box = rooms.length ? L.latLngBounds(rooms.flatMap(roomBounds)) : this.data.bounds;
     const size = this.map.getSize();
-    this.map.fitBounds(box, {paddingTopLeft: [24, 90], paddingBottomRight: [size.x < 580 ? 56 : 85, 65], animate: false});
+    this.map.fitBounds(box, {paddingTopLeft: [24, 62], paddingBottomRight: [size.x < 580 ? 65 : 85, 92], animate: false});
   }
 
   fitRoom(id, target = null, following = false) {
@@ -173,7 +174,7 @@ export class Chart {
     this.focusedRoom = id;
     this.endpoint.clearLayers();
     this.fittingRoom = true;
-    this.map.fitBounds(roomBounds(room), {paddingTopLeft: [26, 101], paddingBottomRight: [74, 85],
+    this.map.fitBounds(roomBounds(room), {paddingTopLeft: [26, 64], paddingBottomRight: [72, 104],
       maxZoom: 5, animate: false});
     this.fittingRoom = false;
     if (target) {
@@ -316,18 +317,30 @@ export class Chart {
       const next = route.rooms[index + 1];
       if (!this.painted.has(id) || !this.painted.has(next)) return;
       const points = this.connectionPath(id, edge);
-      const style = {color, weight: 2.5, interactive: false, renderer: this.endpointRenderer};
+      const style = {color, weight: 2.5, dashArray: "5 6", interactive: false, renderer: this.endpointRenderer};
       if (points.length >= 2) L.polyline(points, {...style, noClip: true, smoothFactor: 0, className: "route-link"}).addTo(this.navigation);
       else if (points.length === 1) L.circleMarker(points[0], {...style, radius: 5, fill: false}).addTo(this.navigation);
     });
     this.updateRouteHint();
   }
 
+  showNextExit() {
+    if (!this.nextExit) return;
+    clearTimeout(this.clickTimer);
+    this.onManualMove();
+    this.map.setView(this.nextExit.point, this.map.getZoom(), {animate: false});
+  }
+
   updateRouteHint() {
     const hint = this.routeHint;
     const point = this.nextExit && this.map.latLngToContainerPoint(this.nextExit.point);
     const size = this.map.getSize();
-    hint.hidden = !point || (point.x >= 12 && point.x <= size.x - 12 && point.y >= 12 && point.y <= size.y - 12);
+    const immersive = document.body.dataset.immersive === "true";
+    const right = immersive ? 58 : 70;
+    const top = immersive ? 12 : 55;
+    const bottom = immersive ? 14 : 145;
+    hint.hidden = !point || (point.x >= 12 && point.x <= size.x - right &&
+      point.y >= top && point.y <= size.y - bottom);
     if (hint.hidden) return;
     const label = this.nextExit.label;
     const text = `管口 ${label}`;
@@ -338,9 +351,9 @@ export class Chart {
     const halfWidth = hint.offsetWidth / 2;
     const halfHeight = hint.offsetHeight / 2;
     const minX = halfWidth + 8;
-    const maxX = Math.max(minX, size.x - halfWidth - 82);
-    const minY = Math.min(size.y / 2, halfHeight + 62);
-    const maxY = Math.max(size.y / 2, size.y - halfHeight - 64);
+    const maxX = Math.max(minX, size.x - halfWidth - right);
+    const minY = Math.min(size.y / 2, halfHeight + top);
+    const maxY = Math.max(size.y / 2, size.y - halfHeight - bottom);
     const center = L.point((minX + maxX) / 2, (minY + maxY) / 2);
     const delta = point.subtract(center);
     const horizontal = delta.x === 0 ? Infinity : ((delta.x > 0 ? maxX : minX) - center.x) / delta.x;

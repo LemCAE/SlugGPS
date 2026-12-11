@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 import socket
+from tempfile import TemporaryDirectory
 
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
@@ -53,8 +54,17 @@ def main():
     args = argparse.ArgumentParser()
     args.add_argument("--port", type=int, default=18770)
     args.add_argument("--game")
+    args.add_argument("--snapshot", type=Path, help="build a test atlas from the offline snapshot")
     args = args.parse_args()
-    provider = InstalledMapProvider(locate_game(args.game), Path("runtime/map-cache"))
+    if args.snapshot:
+        from tests.browser_snapshot import build_snapshot_fixture
+
+        fixture = TemporaryDirectory()
+        fixture_root = Path(fixture.name)
+        build_snapshot_fixture(args.snapshot, fixture_root)
+        provider = InstalledMapProvider(fixture_root, fixture_root / "cache")
+    else:
+        provider = InstalledMapProvider(locate_game(args.game), Path("runtime/map-cache"))
     if not provider.version or not provider.region("white", "SU"):
         raise SystemExit("Browser evidence requires an installed Rain World map")
     shortcut_room = provider.region("white", "SU")["rooms"]["SU_A20"]

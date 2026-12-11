@@ -2,26 +2,37 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101c1a">
   <meta name="description" content="雨世界局域网实时地图">
   <title>SlugGPS · 雨世界实时地图</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/web/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/web/styles/main.css">
+  <link rel="stylesheet" href="/web/styles/shell.css">
   <script src="/web/vendor/leaflet/leaflet.js" defer></script>
   <script src="/web/src/app.js" type="module"></script>
 </head>
-<body>
+<body data-sidebar="hidden">
   <header class="topbar">
-    <div class="brand"><i class="brand-mark" aria-hidden="true"></i><strong>SlugGPS</strong><span>雨世界实时地图</span></div>
+    <div class="brand"><i class="brand-mark" aria-hidden="true"></i><strong>SlugGPS</strong></div>
+    <button id="open-live" class="top-location" type="button" aria-controls="panel-live" aria-expanded="false">
+      <span class="location-mark" aria-hidden="true">⊙</span>
+      <span><span class="top-caption">当前位置</span><strong id="top-room">等待位置</strong></span>
+      <span id="top-motion" hidden></span>
+    </button>
     <div class="connection">
       <span id="source" class="source" hidden></span>
       <span id="connection" data-state="offline" role="status"><i></i><span>正在连接</span></span>
     </div>
+    <nav class="top-tools" aria-label="地图面板">
+      <button id="open-browse" type="button" aria-controls="panel-browse" aria-expanded="false"><span aria-hidden="true">⌕</span> 查房</button>
+      <button id="open-navigate" type="button" aria-controls="panel-navigate" aria-expanded="false"><span aria-hidden="true">↗</span> 路线</button>
+    </nav>
   </header>
   <main>
-    <aside id="sidebar" class="sidebar" aria-label="游戏状态与地图选择">
+    <aside id="sidebar" class="sidebar" aria-label="地图面板">
+      <div class="drawer-head"><span id="drawer-title">地图面板</span><button id="close-sidebar" type="button" aria-label="关闭地图面板">×</button></div>
       <div id="home-live"><section id="panel-live" class="live">
         <div class="section-head"><h2>当前位置</h2><div class="section-actions"><span id="precision" class="precision">等待数据</span><button type="button" class="dock-panel" data-dock="live">↗</button></div></div>
         <div class="position-room"><span class="crosshair" aria-hidden="true">⊙</span><strong id="room">—</strong></div>
@@ -52,11 +63,13 @@
           <div class="search-field"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="搜索区域或房间"></div>
           <div id="results" class="results" hidden></div>
         </form>
+        <button id="plan-room" class="plan-room" type="button" hidden></button>
       </section></div>
       <div id="home-navigate"><section id="panel-navigate" class="navigate">
         <div class="section-head"><h2>导航</h2><div class="section-actions"><button id="clear-route" class="quiet" hidden>清除</button><button type="button" class="dock-panel" data-dock="navigate">↗</button></div></div>
         <button id="near-shelter" class="shelter-button"><span class="poi-shape shelter-shape" aria-hidden="true"></span>最近庇护所</button>
-        <p id="route-note" aria-live="polite">点选地图中的房间、庇护所或业力门。</p>
+        <p id="route-note">在地图上点选房间，或先查房再设为目的地。</p>
+        <details id="route-steps-panel" hidden><summary>查看途经房间</summary><ol id="route-steps"></ol></details>
       </section></div>
     </aside>
     <section class="viewport" aria-label="交互地图">
@@ -83,16 +96,26 @@
           <button id="zoom-out" aria-label="缩小">−</button>
           <button id="fit" title="返回区域总览" aria-label="返回区域总览">⤢</button>
         </div>
-        <div class="control-stack">
-          <button id="theme" title="切换浅色或深色主题" aria-label="切换主题">◐</button>
-          <button id="full" title="切换全屏" aria-label="切换全屏">⛶</button>
-        </div>
-        <div class="control-stack map-layout-stack">
-          <button id="toggle-sidebar" title="折叠或显示侧栏" aria-label="折叠侧栏" aria-controls="sidebar" aria-expanded="true">◧</button>
-          <button id="immersive" title="切换纯地图模式" aria-label="切换纯地图模式" aria-pressed="false">⌗</button>
-        </div>
+        <details id="view-tools" class="control-stack map-layout-stack">
+          <summary>视图</summary>
+          <div class="view-options">
+            <button id="theme" title="切换浅色或深色主题" aria-label="切换主题">◐</button>
+            <button id="full" title="切换全屏" aria-label="切换全屏">⛶</button>
+            <button id="toggle-sidebar" title="折叠或显示侧栏" aria-label="折叠侧栏" aria-controls="sidebar" aria-expanded="true">◧</button>
+            <button id="immersive" title="切换纯地图模式" aria-label="切换纯地图模式" aria-pressed="false">⌗</button>
+          </div>
+        </details>
       </div>
       <button id="route-edge" class="route-edge" type="button" hidden><span aria-hidden="true">➜</span><span></span></button>
+      <div class="guide" id="guide" hidden>
+        <div class="guide-copy" aria-live="polite">
+          <div class="guide-kicker"><span id="guide-kind">下一根管</span><span id="guide-confidence" class="guide-confidence">地图估计</span></div>
+          <strong id="guide-next">—</strong>
+          <span id="guide-meta"></span>
+        </div>
+        <button id="guide-exit" type="button" aria-label="在地图上查看下一根管">管口 <span aria-hidden="true">↗</span></button>
+      </div>
+      <button id="quick-shelter" class="quick-shelter" type="button"><span class="poi-shape shelter-shape" aria-hidden="true"></span> 最近庇护所</button>
       <div id="map-message" class="map-message" role="status" hidden></div>
       <div class="map-footer">
         <div class="legend" aria-label="地图图例">
@@ -103,7 +126,7 @@
           <label class="sr-only" for="layer">地图布局与层级</label>
           <select id="layer"><option value="all">全部层级</option><option value="flat">平铺地图</option><option value="0">层级 1</option><option value="1">层级 2</option><option value="2">层级 3</option></select>
           <details id="layer-panel">
-            <summary>设置</summary>
+            <summary>图层与设置</summary>
             <div class="layer-panel-card">
               <fieldset class="settings-group">
                 <legend>显示在地图 HUD</legend>
@@ -172,6 +195,7 @@
                 <label><input id="show-hide-reveals" type="checkbox"> 隐藏收集物剧透</label>
               </div>
               <p>生物图层显示剧情的静态生成配置。</p>
+              <details class="map-diagnostics"><summary>连接诊断</summary><p id="frame">等待遥测数据</p><p>Rain World © Videocult · Leaflet</p></details>
               <details id="spawn-unplaced" hidden>
                 <summary>无地图坐标的生成配置</summary>
                 <ul id="spawn-unplaced-list"></ul>
@@ -182,7 +206,7 @@
       </div>
     </section>
   </main>
-  <footer class="statusbar"><span class="credit">Rain World © Videocult · Leaflet</span><span id="frame">等待遥测数据</span></footer>
+
   <dialog id="token-dialog">
     <form id="token-form">
       <h2>访问 SlugGPS</h2>

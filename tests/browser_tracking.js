@@ -7,7 +7,7 @@ async (page) => {
   page.on("pageerror", error => errors.push(error.message));
   page.on("websocket", socket => sockets.push(socket.url()));
   const stage = async name => assert((await page.request.post(`${origin}/__test/stage/${name}`)).ok(), `Fixture stage ${name}`);
-  const text = (id, value) => page.locator(`#${id}`).filter({hasText: value}).waitFor();
+  const text = (id, value) => page.locator(`#${id}`).filter({hasText: value}).waitFor({state:"attached"});
   const settings = async open => {
     const panel = page.locator("#layer-panel");
     if (await panel.evaluate(element => element.open) !== open) await panel.locator(":scope > summary").click();
@@ -168,6 +168,8 @@ async (page) => {
   assert((await imageBody()).includes('fill="#233833" d='), "Legacy server left the flat wall light");
   await page.unroute(terrainRequests, legacyTerrain);
 
+  await page.locator("#open-live").click();
+  await page.locator("#view-tools > summary").click();
   await page.locator("#toggle-sidebar").click();
   await page.locator("#sidebar").waitFor({state:"hidden"});
   assert(!await page.locator("#map-hud").isVisible(), "Closing the sidebar enabled HUD panels");
@@ -176,15 +178,15 @@ async (page) => {
   await settings(false);
   for (const [width, height] of [[1280, 800], [844, 390], [390, 844], [320, 720]]) {
     await page.setViewportSize({width, height});
-    const row = await page.locator("#map-hud summary, .place, .map-controls").evaluateAll(items => items.map(item => {
-      const {left, right, top, height} = item.getBoundingClientRect();
-      return {left, right, center: top + height / 2};
+    const rectangles = await page.locator("#map-hud > details > summary, .place, .map-controls").evaluateAll(items => items.map(item => {
+      const {left, right, top, bottom} = item.getBoundingClientRect();
+      return {left, right, top, bottom};
     }));
-    const controls = row.pop();
-    const title = row.pop();
-    assert(row.every(panel => Math.abs(panel.center - title.center) <= 1 && panel.right <= title.left),
-      `HUD panels and title do not share a row at ${width}×${height}`);
-    assert(title.right <= controls.left && title.right > title.left, `HUD overlaps controls or hides the title at ${width}×${height}`);
+    const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    assert(rectangles.every((rect, index) => rect.left >= 0 && rect.right <= width &&
+      rect.top >= 0 && rect.bottom <= height && rect.right > rect.left &&
+      rectangles.slice(index + 1).every(other => !overlap(rect, other))),
+      `HUD items overlap or overflow at ${width}×${height}`);
   }
   await page.setViewportSize({width: 390, height: 844});
   await page.screenshot({path: "runtime/evidence/tracking-top-hud.png", animations: "disabled"});
@@ -194,5 +196,5 @@ async (page) => {
   assert(await page.locator("#wall-palette").inputValue() === "dark-walls", "Terrain palette preference was lost");
   assert(!errors.length, JSON.stringify(errors));
   return {cameraDisplacementPixels: {walking: walkingShift, atEdge: panDistance, waiting: cameraShift(waiting)},
-    cameraFrames: panSteps.filter(step => step > 1).length, rate: 2, hud: "top row", palette: "dark walls"};
+    cameraFrames: panSteps.filter(step => step > 1).length, rate: 2, hud: "no overlap", palette: "dark walls"};
 }

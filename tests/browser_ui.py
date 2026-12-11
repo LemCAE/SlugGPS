@@ -1,0 +1,202 @@
+"""Browser regression for the map shell. Start tests.browser_fixture first."""
+
+import argparse
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def stage(page, origin, name):
+    assert page.request.post(f"{origin}/__test/stage/{name}").ok
+
+
+def inside(page, selector):
+    box = page.locator(selector).bounding_box()
+    size = page.viewport_size
+    assert box and box["x"] >= 0 and box["y"] >= 0, (selector, box)
+    assert box["x"] + box["width"] <= size["width"] + 1, (selector, box)
+    assert box["y"] + box["height"] <= size["height"] + 1, (selector, box)
+    return box
+
+
+def start(browser, origin, width, height, *, touch=False, name="region"):
+    page = browser.new_page(viewport={"width": width, "height": height}, has_touch=touch,
+                            reduced_motion="reduce")
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda request: errors.append(request.url)
+            if not request.url.startswith((origin, "blob:", "data:")) else None)
+    stage(page, origin, name)
+    page.goto(origin)
+    expect(page.locator("#source")).to_have_text("模拟模式")
+    expect(page.locator("#connection")).to_have_attribute("data-state", "live")
+    expect(page.locator(".slug-marker").first).to_be_visible()
+    expect(page.locator("#map-message")).to_be_hidden()
+    return page, errors
+
+
+def viewports(browser, origin, output):
+    for name, width, height in (("tablet", 1024, 768), ("phone", 390, 844), ("desktop", 1440, 900)):
+        touch = name != "desktop"
+        page, errors = start(browser, origin, width, height, touch=touch)
+        expect(page.locator("#sidebar")).to_be_hidden()
+        expect(page.locator("#top-room")).to_have_text("HI_B04")
+        map_box = inside(page, "#map")
+        assert map_box["width"] >= width - 1
+        print(f"{name}: {map_box['width']:.0f}×{map_box['height']:.0f} CSS px map canvas")
+        getattr(page.locator("#quick-shelter"), "tap" if touch else "click")()
+        expect(page.locator("#guide-next")).to_have_text("→ HI_S03")
+        expect(page.locator("#guide-confidence")).to_have_text("地图估计")
+        expect(page.locator(".route-link").first).to_have_attribute("stroke-dasharray", "5 6")
+        inside(page, "#guide")
+        inside(page, "#map")
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        page.screenshot(path=output / f"after-{name}.png")
+
+        page.locator("#open-navigate").click()
+        expect(page.locator("#panel-navigate")).to_be_visible()
+        page.locator("#route-steps-panel > summary").click()
+        expect(page.locator("#route-steps")).to_contain_text("HI_S03")
+        if name == "phone":
+            page.screenshot(path=output / "after-phone-route-drawer.png")
+        page.keyboard.press("Escape")
+        expect(page.locator("#open-navigate")).to_be_focused()
+        expect(page.locator("#sidebar")).to_be_hidden()
+        if name == "tablet":
+            page.locator("#view-tools > summary").tap()
+            page.locator("#immersive").tap()
+            expect(page.locator(".topbar")).to_be_hidden()
+            page.keyboard.press("Escape")
+            expect(page.locator("#view-tools > summary")).to_be_focused()
+            page.locator("#layer-panel > summary").tap()
+            page.locator("#dock-live").check()
+            page.keyboard.press("Escape")
+            expect(page.locator("#hud-live summary")).to_be_visible()
+            page.locator("#open-live").tap()
+            expect(page.locator("#hud-live #coords")).to_be_visible()
+            page.locator("#hud-live [data-dock=live]").tap()
+            expect(page.locator("#sidebar #coords")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(page.locator("#open-live")).to_be_focused()
+        assert not errors, errors
+        page.close()
+
+
+def tablet_route(browser, origin, output):
+    page, errors = start(browser, origin, 1024, 768, touch=True, name="follow-idle")
+    expect(page.locator("#top-room")).to_have_text("SU_A20")
+    page.locator("#open-browse").tap()
+    expect(page.locator("#search")).to_be_focused()
+    page.locator("#search").fill("SU_A35")
+    page.locator("#results button").filter(has_text="SU_A35").first.tap()
+    expect(page.locator("#map")).to_have_attribute("data-focused-room", "SU_A35")
+    page.locator("#plan-room").tap()
+    expect(page.locator("#guide-next")).to_have_text("→ SU_A35")
+    expect(page.locator("#follow")).to_have_attribute("aria-pressed", "true")
+    page.locator("#follow").tap()
+    for _ in range(6):
+        if page.locator("#route-edge").is_visible():
+            break
+        page.locator("#zoom-in").tap()
+        page.wait_for_function("!document.querySelector('#map').classList.contains('leaflet-zoom-anim')")
+    if not page.locator("#route-edge").is_visible():
+        page.locator("#map").focus()
+        for _ in range(10):
+            page.keyboard.press("ArrowRight")
+    expect(page.locator("#route-edge")).to_be_visible()
+    arrow = inside(page, "#route-edge")
+    controls = inside(page, ".map-controls")
+    assert arrow["x"] + arrow["width"] <= controls["x"]
+    page.screenshot(path=output / "after-tablet-offscreen.png")
+    page.locator("#route-edge").tap()
+    expect(page.locator("#route-edge")).to_be_hidden()
+    expect(page.locator("#follow")).to_have_attribute("aria-pressed", "false")
+    page.locator("#locate").tap()
+    expect(page.locator("#follow")).to_have_attribute("aria-pressed", "true")
+
+    expect(page.locator("#guide-next")).to_have_text("→ SU_A35")
+    assert page.evaluate("JSON.parse(sessionStorage.getItem('sluggps.destination')).id") == "SU_A35"
+    stage(page, origin, "hibernate")
+    expect(page.locator("#top-motion")).to_have_text("雨眠")
+    expect(page.locator("#guide-meta")).to_contain_text("按最后位置")
+    page.reload()
+    expect(page.locator("#guide-next")).to_have_text("→ SU_A35")
+    stage(page, origin, "follow-idle")
+    expect(page.locator("#top-motion")).to_be_hidden()
+    expect(page.locator("#guide-next")).to_have_text("→ SU_A35")
+    page.locator("#open-browse").tap()
+    page.locator("#region").select_option("HI")
+    page.locator("#search").fill("HI_S03")
+    page.locator("#results button").filter(has_text="HI_S03").first.tap()
+    page.locator("#plan-room").tap()
+    expect(page.locator("#guide-meta")).to_contain_text("终点 HI_S03")
+    page.locator("#guide-exit").tap()
+    expect(page.locator("#region-code")).to_have_text("SU")
+    expect(page.locator("#guide-meta")).to_contain_text("上行待确认")
+    expect(page.locator("#map-message")).to_be_hidden()
+    page.screenshot(path=output / "after-tablet-uncertain.png")
+    page.locator("#open-navigate").tap()
+    expect(page.locator("#route-note")).to_contain_text("GATE_SU_HI")
+    stage(page, origin, "stop")
+    expect(page.locator("#guide-confidence")).to_have_text("位置已过期", timeout=5000)
+    expect(page.locator("#route-edge")).to_be_hidden()
+    stage(page, origin, "follow-idle")
+    expect(page.locator("#guide-confidence")).to_have_text("地图估计")
+    page.locator("#clear-route").tap()
+    expect(page.locator("#guide")).to_be_hidden()
+    page.keyboard.press("Escape")
+    assert not errors, errors
+    page.close()
+
+
+def phone_tools(browser, origin):
+    page, errors = start(browser, origin, 390, 844, touch=True, name="creatures-su")
+    page.locator("#layer-panel > summary").tap()
+    inside(page, ".layer-panel-card")
+    page.locator("#live-creatures").check()
+    page.locator("#trail").check()
+    page.locator("#show-creatures").uncheck()
+    page.keyboard.press("Escape")
+    expect(page.locator("#layer-panel > summary")).to_be_focused()
+    expect(page.locator("#legend-live-creatures")).to_be_attached()
+    page.locator("#open-live").tap()
+    expect(page.locator("#room-creatures-summary")).to_contain_text("实体")
+    page.keyboard.press("Escape")
+    page.locator("#layer").select_option("flat")
+    page.wait_for_function("document.querySelector('.leaflet-image-layer')?.naturalWidth > 0")
+    expect(page.locator("#layer")).to_have_value("flat")
+    page.locator("#locate").tap()
+    expect(page.locator("#follow")).to_have_attribute("aria-pressed", "true")
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 245, "y": 401}]})
+    for x in (230, 205, 178, 148):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": 410}]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    expect(page.locator("#follow")).to_have_attribute("aria-pressed", "false")
+    stage(page, origin, "stop")
+    expect(page.locator("#connection")).to_have_attribute("data-state", "stale", timeout=4000)
+    expect(page.locator("#connection")).to_have_attribute("data-state", "disconnected", timeout=8000)
+    stage(page, origin, "follow-idle")
+    expect(page.locator("#connection")).to_have_attribute("data-state", "live")
+    assert not errors, errors
+    page.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--origin", default="http://127.0.0.1:18770")
+    parser.add_argument("--output", type=Path, default=Path("runtime/evidence/ui"))
+    parser.add_argument("--chromium")
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
+        viewports(browser, args.origin, args.output)
+        tablet_route(browser, args.origin, args.output)
+        phone_tools(browser, args.origin)
+        browser.close()
+    print("Desktop, tablet and touch phone map-shell regression passed.")
+
+
+if __name__ == "__main__":
+    main()

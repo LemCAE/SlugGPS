@@ -54,15 +54,23 @@ async (page) => {
   passed.push("默认关闭与旧版无生物遥测兼容");
 
   // 2. Region overview badges & room stats panel
+  await settings(true);
+  await page.locator("#detail-level").selectOption("overview");
+  await settings(false);
   await stage("creatures-su");
   await page.locator(".live-room-badge").first().waitFor();
   await text("room-creatures-summary", "SU_A20 生物");
+  await page.locator("#open-live").click();
   await page.locator("#room-creatures-toggle").click();
   await page.locator("#room-creatures-list li").first().waitFor();
   await page.screenshot({path: evidence + "/phase3-region-creature-stats.png", animations: "disabled"});
+  await page.keyboard.press("Escape");
   passed.push("区域总览生物聚合徽章与当前房间统计面板");
 
   // 3. Room detail live creatures + marker reuse + continuous motion + trails + velocity arrows
+  await settings(true);
+  await page.locator("#detail-level").selectOption("auto");
+  await settings(false);
   await page.locator("#focus-room").click();
   await page.locator('#map[data-detail-level="detail"]').waitFor();
   await creature("sim-creature-pink-1").waitFor();

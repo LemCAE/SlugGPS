@@ -38,9 +38,11 @@ async (page) => {
     if (await panel.evaluate(element => element.open) !== open) await panel.locator(":scope > summary").click();
   };
   const searchRoom = async name => {
+    if (!await page.locator("#search").isVisible()) await page.locator("#open-browse").click();
     await page.locator("#search").fill(name);
     await page.locator("#results button").filter({hasText: name}).first().click();
     await geometry(name).waitFor();
+    await page.keyboard.press("Escape");
   };
   const atlasWidth = () => page.locator(".leaflet-image-layer").first().evaluate(image => image.width);
   const prep = async () => {
@@ -116,12 +118,14 @@ async (page) => {
   await page.locator(".spawn-lineage summary").first().click();
   assert((await page.locator(".spawn-popup").textContent()).includes("粉蜥蜴"), "White lineage missing");
   await page.screenshot({path: folder + "/phase2-su-spawns.png", animations:"disabled"});
+  await page.locator("#open-browse").click();
   await page.locator("#campaign").selectOption("yellow");
   await searchRoom("SU_A20");
   await node("SU_A20", "spawn", "6").click();
   await page.locator(".spawn-popup").filter({hasText:"Small Centipede × 2"}).waitFor();
   passed.push("剧情切换、Lineage、静态生成计数及类别筛选");
 
+  await page.locator("#open-browse").click();
   await page.locator("#campaign").selectOption("white");
   await searchRoom("GATE_SU_HI");
   await node("GATE_SU_HI", "gate_crossing", "45:9").click();
@@ -174,13 +178,16 @@ async (page) => {
   passed.push("缩放下的 LOD、手动覆盖、换房保持缩放或适配");
 
   const bounds = await page.locator("#map").boundingBox();
+  await page.locator("#open-live").click();
+  await page.locator("#view-tools > summary").click();
   await page.locator("#toggle-sidebar").click();
-  await page.waitForFunction(width => document.querySelector("#map").clientWidth > width + 170, bounds.width);
+  await page.locator("#sidebar").waitFor({state:"hidden"});
+  assert((await page.locator("#map").boundingBox()).width === bounds.width, "Drawer resized the map");
+  await page.locator("#view-tools > summary").click();
   await page.locator("#immersive").click();
   await page.locator(".topbar").waitFor({state:"hidden"});
   await page.keyboard.press("Escape");
   await page.locator(".topbar").waitFor();
-  await page.locator("#toggle-sidebar").click();
   await showLayerPanel(true);
   await page.locator("#show-connections").uncheck();
   await page.locator("#show-geometry").uncheck();
