@@ -55,7 +55,9 @@ namespace SlugGPS
             catch (Exception ex) { Fail(ex); }
         }
 
-        internal void Capture(Player player, bool inLobby)
+        internal bool IsArmed => armed && !spent;
+
+        internal void Capture(Player player, bool inLobby, string thrownItem)
         {
             if (!armed || spent || inLobby) return;
             try
@@ -93,6 +95,7 @@ namespace SlugGPS
                 var input = player.input[0]; // Game-level controls, not physical keystrokes.
                 Write(new Row { kind = "tick", tick = ++ticks, room = room,
                     input_x = input.x, input_y = input.y, jump = input.jmp, grab = input.pckp, throw_item = input.thrw,
+                    throw_button = player.mapInput.thrw, throw_occurred = thrownItem != null, thrown_type = thrownItem,
                     a_position = a.pos, a_velocity = a.vel, b_position = b.pos, b_velocity = b.vel });
                 if (ticks >= TickLimit) Finish("tick-limit");
             }
@@ -165,7 +168,8 @@ namespace SlugGPS
             public int schema = 1;
             public string kind, room, from_room, reason, timestamp_utc, campaign;
             public int tick, tick_limit, input_x, input_y, shortcut_x, shortcut_y;
-            public bool jump, grab, throw_item, has_shortcut_tile;
+            public bool jump, grab, throw_item, throw_button, throw_occurred, has_shortcut_tile;
+            public string thrown_type;
             public Vector2 a_position, a_velocity, b_position, b_velocity;
         }
     }

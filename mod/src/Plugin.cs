@@ -6,7 +6,7 @@ using BepInEx;
 
 namespace SlugGPS
 {
-    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.2.1")]
+    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.2.2")]
     public sealed class Plugin : BaseUnityPlugin
     {
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -14,6 +14,8 @@ namespace SlugGPS
         private Sender sender;
         private CreatureTracker creatureTracker;
         private MovementRecorder movementRecorder;
+        private Player sampledPlayer;
+        private string thrownItem;
         private RainWorldGame previousGame;
         private Snapshot lastStoryLocation;
         private string sessionId;
@@ -47,6 +49,7 @@ namespace SlugGPS
             sender = new Sender(port);
             movementRecorder = new MovementRecorder(Warn);
             On.Player.Update += AfterPlayerUpdate;
+            On.Player.ThrowObject += AfterThrowObject;
             On.RainWorld.Update += AfterUpdate;
             Logger.LogInfo($"SlugGPS telemetry enabled, 127.0.0.1:{port}, {frequency} Hz, creatures={(creatureConfig.Enabled ? $"{creatureConfig.RealizedFrequency}/{creatureConfig.AbstractFrequency} Hz" : "off")}");
         }
@@ -55,6 +58,7 @@ namespace SlugGPS
         {
             On.RainWorld.Update -= AfterUpdate;
             On.Player.Update -= AfterPlayerUpdate;
+            On.Player.ThrowObject -= AfterThrowObject;
             movementRecorder?.Dispose();
             movementRecorder = null;
             EndSession();
@@ -67,8 +71,36 @@ namespace SlugGPS
 
         private void AfterPlayerUpdate(On.Player.orig_Update orig, Player player, bool eu)
         {
-            orig(player, eu);
-            movementRecorder?.Capture(player, meadow.InLobby);
+            if (movementRecorder?.IsArmed != true || meadow.InLobby)
+            {
+                orig(player, eu);
+                return;
+            }
+            var previousPlayer = sampledPlayer;
+            var previousThrow = thrownItem;
+            sampledPlayer = player;
+            thrownItem = null;
+            try
+            {
+                orig(player, eu);
+                movementRecorder.Capture(player, meadow.InLobby, thrownItem);
+            }
+            finally
+            {
+                sampledPlayer = previousPlayer;
+                thrownItem = previousThrow;
+            }
+        }
+
+        private void AfterThrowObject(On.Player.orig_ThrowObject orig, Player player, int grasp, bool eu)
+        {
+            Weapon item = null;
+            if (ReferenceEquals(player, sampledPlayer) && grasp >= 0 && grasp < (player.grasps?.Length ?? 0))
+                item = player.grasps[grasp]?.grabbed as Weapon;
+            var wasThrown = item != null && item.mode == Weapon.Mode.Thrown;
+            orig(player, grasp, eu);
+            if (item != null && !wasThrown && item.mode == Weapon.Mode.Thrown && ReferenceEquals(item.thrownBy, player))
+                thrownItem = item.GetType().Name;
         }
 
         private void AfterUpdate(On.RainWorld.orig_Update orig, RainWorld world)

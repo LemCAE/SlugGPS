@@ -1,7 +1,7 @@
 {
   "id": "slug.gps",
   "name": "SlugGPS Telemetry",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "authors": "SlugGPS",
   "description": "Read-only local telemetry for SlugGPS. Sends player and live creature positions to the local computer over loopback UDP."
 }

@@ -37,3 +37,15 @@ class MovementCaptureTests(unittest.TestCase):
             self.write(self.start, tick)
             with self.assertRaises(ValueError):
                 summarize(self.path)
+
+    def test_keeps_input_and_throw_event_separate(self):
+        self.write(self.start, dict(self.tick, throw_button=True, throw_occurred=False),
+                   dict(self.tick, tick=2, throw_button=False, throw_occurred=True, thrown_type="Spear"))
+        result = summarize(self.path)
+        self.assertEqual(result["throw_input_ticks"], 0)
+        self.assertEqual(result["throw_button_ticks"], 1)
+        self.assertEqual(result["actual_throws"], [{"tick": 2, "room": "SU_A20", "thrown_type": "Spear"}])
+
+    def test_legacy_throw_event_not_observable(self):
+        self.write(self.start, self.tick)
+        self.assertIsNone(summarize(self.path)["actual_throws"])

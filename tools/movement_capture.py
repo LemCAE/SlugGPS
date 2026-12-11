@@ -9,7 +9,8 @@ VECTORS = ("a_position", "a_velocity", "b_position", "b_velocity")
 
 
 def summarize(path):
-    result = {"ticks": 0, "rooms": [], "events": [], "complete": False}
+    result = {"ticks": 0, "rooms": [], "events": [], "complete": False,
+              "throw_input_ticks": 0, "throw_button_ticks": None, "actual_throws": None}
     started = False
     with Path(path).open(encoding="utf-8") as stream:
         for line_number, line in enumerate(stream, 1):
@@ -34,6 +35,18 @@ def summarize(path):
                 require(all(type(row.get(key)) is int and abs(row[key]) <= 1 for key in ("input_x", "input_y"))
                         and all(type(row.get(key)) is bool for key in ("jump", "grab", "throw_item")),
                         "invalid game input")
+                result["throw_input_ticks"] += int(row["throw_item"])
+                if any(k in row for k in ("throw_button", "throw_occurred", "thrown_type")):
+                    require(type(row.get("throw_button")) is bool and type(row.get("throw_occurred")) is bool,
+                            "invalid throw evidence")
+                    if result["actual_throws"] is None:
+                        result.update(throw_button_ticks=0, actual_throws=[])
+                    result["throw_button_ticks"] += int(row["throw_button"])
+                    if row["throw_occurred"]:
+                        require(isinstance(row.get("thrown_type"), str) and row["thrown_type"],
+                                "missing thrown item type")
+                        result["actual_throws"].append(dict(tick=row["tick"], room=row["room"],
+                            thrown_type=row["thrown_type"]))
                 result["ticks"] += 1
             elif kind in EVENTS or kind == "end":
                 require(row.get("tick") == result["ticks"], "event does not follow the last observed tick")
