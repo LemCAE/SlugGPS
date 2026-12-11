@@ -1,5 +1,12 @@
 # 开发进度
 
+## 实机动作校准批处理与全量离线分析
+
+- 新增可选 `navigation_builder batch`（`navigation_builder/calibrated_batch.py`），将 `actions.json` 实机白猫动作模板（含单矛 `+4/+5`、矛后接石 `+4/+9..+11`、双石 `+4/+10`，排除时序异常 `032112`）及 ±0.15 格起跳 / ±1 tick 出手扰动余量评估接入离线可达性图，支持按唯一地形哈希多进程并行与 SQLite `--resume` 增量恢复。原有 `compile` / `reach` / `calibrate` 与默认网页导航保持不变。
+- `SU + HI` 小跑（125 唯一地形 / 1,616 实例 / 6,602 出口对）串行（8.24 s）与 8 worker（8.70 s）结果 SHA-256 一致（`44f3bb46...`），合成扰动回归 `9/9` / `6/9` / `3/9` / `0/9` 对齐。
+- 16 worker 全量扫描（1,631 唯一地形 / 19,403 实例 / 78,726 玩家有向出口对）耗时 26.01 s（`result_content_sha256`：`f60c3e90...`）：无道具基线 `REACHABLE 11 / CONDITIONAL 2 / BLOCKED 80 / UNKNOWN 78,633`；带道具后 `CONDITIONAL` 增至 `30`（新增 `HI_C04` 跨剧情 28 对稳健 `throw_pounce_spear_then_rock` 候选，`water_model_missing` 由 560 降至 532），原 `SI_C04` 11 对标记为 `临界`（7.0 u 边距与 1/3 扰动通过）。`white/SU/SU_A02` 与 `white/SU/SU_B07` 双轨保留实机录包与模型结果，未硬编码通过。
+- 离线新增及原有测试运行结果：`python -S -m unittest tests.test_calibrated_batch tests.test_movement_capture tests.test_movement_calibration` 16 项通过；全套 `python -m unittest discover -s tests -v` 共 94 项中 91 项通过、1 项跳过（无 P7 库）、2 项因沙盒禁止读取工作区外 `D:\Steam\steamapps\libraryfolders.vdf` 报错。剩余主要模型阻塞：管口 1 格悬唇与竖向管口衔接（61,656 对）、1 格隧道掉头与跌落、斜坡、空中抓杆及非标/水域环境（14,776 对）。
+
 ## Navigation Builder Phase 0
 
 - 已从本机 Rain World v1.11.8 导出原版和 Downpour 的 14 个剧情版别、268 个剧情区域记录。19,403 个房间实例通过结构与哈希校验，合计 1,631 份唯一地形，重复率 91.59%，有向出口组合 92,286。压缩数据约 6.73 MiB，报告见 `runtime/navigation-builder/full/report.json`。

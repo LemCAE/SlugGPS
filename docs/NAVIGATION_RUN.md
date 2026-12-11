@@ -128,4 +128,22 @@ python -m unittest discover -s tests -v
 
 全量按房间实例计数，原生口共 186,364 个。45,728 个匹配玩家跨房间端点，26,798 个为房内快捷管道口（13,399 条），58,182 个为生物专用口，2,044 个匹配断开的出口，53,612 个无法确认玩家用途。全部原生管口会组成 3,052,586 个有向对，其中仅按原生出口类型计算为 92,286 对。按剧情连接确认的玩家端点组成 78,726 对，与原 P7 全部已导出槽位的结果吻合，无未确认的已导出槽位。重跑 P7 后四类路径状态计数、未知原因和结果内容 SHA-256 均一致。
 
+## 实机动作校准批处理复跑
+
+可选 `batch` 子命令将 `runtime/navigation-builder/calibration/actions.json` 中的白猫实机动作模板（含单矛 `+4/+5`、矛后接石 `+4/+9..+11`、双石 `+4/+10`，排除时序失误样本 `032112`）与起跳位置/出手时序扰动余量检查接入离线可达性分析，按唯一地形哈希多进程并行求解并支持 SQLite 增量断点恢复（`--resume`），产物保留在 Git 忽略的 `runtime/navigation-builder/gemini-batch/`，不覆盖原 P7 数据库或网页默认导航数据。
+
+```powershell
+# 小跑（郊区 SU + 工业区 HI，125 份唯一地形 / 1,616 个房间实例 / 6,602 个有向玩家出口对）
+python -S -m navigation_builder batch runtime/navigation-builder/phase0 runtime/navigation-builder/gemini-batch/pilot.sqlite --region SU --region HI --workers 8
+
+# 全量（1,631 份唯一地形 / 19,403 个房间实例 / 78,726 个有向玩家出口对，24 核机器使用 16 worker）
+python -S -m navigation_builder batch runtime/navigation-builder/phase0 runtime/navigation-builder/gemini-batch/full.sqlite --workers 16 --slow-seconds 5.0
+python -S -m unittest tests.test_calibrated_batch tests.test_movement_capture tests.test_movement_calibration -v
+```
+
+- **小跑对比（SU + HI）**：`workers=1`（8.24 s）与 `workers=8`（8.70 s）结果哈希同为 `44f3bb468162b332e5685c5d0cd021d0e92cfc6a3ee99f27cc8749e6489e1ef2`；无道具基线 `UNKNOWN 6,602`，带道具扩展后新增 `HI_C04` 跨剧情共 `28` 对 `CONDITIONAL`（`有条件候选`，依赖 `throw_pounce_spear_then_rock`）。合成扰动回归通过 `wide_landing` 9/9（`ROBUST_IN_FIXTURE`，最小余量 27.0 u）、`narrow_landing` 6/9（`CRITICAL`，0.9 u）、`landing_shifted_one_tile` 3/9（`CRITICAL`，4.109 u）、`overhead_collision` 0/9。
+- **全量结果与版本**：快照 `1844f0dd...`、动作输入 `actions.json` SHA-256 `93549f55d9b05dd5bf45600eb7fd9546d3c07ff63324d354a8a99733183c93f1`、代码基线 `cc19615`、结果内容 SHA-256 `f60c3e9074c302d91b425fc567258238ce25eb32580dcdca7749c3458eb0515f`，16 worker 总耗时 26.01 s（无超过 5 s 的慢地形，最慢地形 `73270346ec54` 耗时 3.49 s）。
+- **无道具 vs 带道具**：无道具基线 `REACHABLE 11 / CONDITIONAL 2 / BLOCKED 80 / UNKNOWN 78,633`；带道具扩展后 `REACHABLE 11 / CONDITIONAL 30 / BLOCKED 80 / UNKNOWN 78,605`。细化五类分布：`有余量的模型候选 0`、`有条件候选 30`（其中 28 对稳健余量、2 对临界）、`临界 11`（`SI_C04` 原 `REACHABLE` 在扰动与 7.0 u 边距检查下标为临界）、`有证据的阻断 80`（`VS_B08` 封闭静几何隔离）、`未知 78,605`（`portal_approach_out_of_model` 61,656、`nonstandard_environment` 14,244、`unresolved_environment_or_motion` 1,526、`no_model_witness` 647、`water_model_missing` 532）。
+- **证据保留与阻塞项**：`white/SU/SU_A02`（槽 1 → 槽 0）保留模型 `UNKNOWN / portal_approach_out_of_model` 与 `024742` 实机穿行记录；`white/SU/SU_B07` 保留 4/5 首次下降接触与 5/5 完整落地差异说明。主要阻塞判定缺口：1 格悬唇与竖向管口衔接（61,656 对）、1 格窄隧道掉头与台阶下落、45° 斜坡通行、空中抓杆、水域与非标重力环境。
+
 合成用例覆盖庇护所目标、断开槽位、错配或重用管口、分叉房内管道、生物口和未解析终端。快照回归覆盖 SU_A20 及 HI_B04 前往庇护所 HI_S03 的连接。全套 Python 测试 64 项通过，两项因缺少本地游戏安装跳过。无头 Chromium 校验了调试 SVG 的分组和目标标签。生产地图的目标映射函数以 SU_A20 快照数据返回 4 个跨房连接与各自类型的其余管口。原生产网页浏览器套件依赖本地游戏地图，当前环境缺少该输入。
