@@ -512,10 +512,13 @@ function updateStatus() {
   setText("cycle", packet?.cycle ?? "—");
   const seconds = Math.floor(packet?.rain_remaining_seconds ?? 0);
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  setText("rain", packet?.rain_state === "precycle" ? "周期前降雨" : packet?.rain_state === "rain" ? "降雨中" :
-    packet?.rain_remaining_seconds != null ? clock : "—");
-  setText("hud-rain", $("rain").textContent);
-  $("hud-rain").hidden = $("rain").textContent === "—";
+  const rain = packet?.rain_state === "precycle" ? "周期前降雨" : packet?.rain_state === "rain" ? "降雨中" :
+    packet?.rain_remaining_seconds != null ? clock : "—";
+  setText("rain", rain);
+  setText("top-rain", rain);
+  $("weather").hidden = rain === "—";
+  setText("hud-rain", rain);
+  $("hud-rain").hidden = rain === "—";
   setText("food", player?.food == null ? "—" : `${player.food} / ${player.food_required ?? "—"}` +
     (player.food_max == null ? "" : `（上限 ${player.food_max}）`));
   setText("karma", packet?.karma == null ? "—" : `${packet.karma + 1} / ${packet.karma_cap == null ? "—" : packet.karma_cap + 1}`);
@@ -669,19 +672,39 @@ function renderRouteSteps() {
   }
   for (const {region, room} of route.steps) {
     const row = document.createElement("li");
-    row.textContent = `${region} / ${room}`;
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.textContent = `${region} / ${room}`;
+    preview.title = "在地图上查看房间，暂停跟随";
+    preview.addEventListener("click", () => {
+      setFollow(false);
+      $("hud-navigate").open = false;
+      closeSidebar(false);
+      loadRegion(route.map, region, true, room);
+      $("map").focus();
+    });
     const conditions = route.cautions?.find(entry => entry.region === region && entry.room === room)?.conditions ?? [];
     if (conditions.length) {
       const note = document.createElement("span");
       note.textContent = conditions.map(condition => routeCautions[condition]).filter(Boolean).join(" · ");
-      row.append(note);
+      preview.append(note);
     }
+    row.append(preview);
     list.append(row);
   }
 }
 
 function routeMessage(text, guideMessage) {
-  setText("route-note", text);
+  const note = $("route-note");
+  if (Array.isArray(text)) {
+    note.replaceChildren(...text.map(line => {
+      const span = document.createElement("span");
+      span.textContent = line;
+      return span;
+    }));
+  } else {
+    setText("route-note", text);
+  }
   updateGuide(guideMessage);
   renderRouteSteps();
 }
@@ -802,8 +825,11 @@ async function refreshRoute() {
       if (result.cautions?.some(entry => entry.conditions.includes("unverified"))) cautions.push("部分房内通路缺少数据");
       const advisory = cautions.length ? cautions.join("；") + "。" : "通行条件请在游戏内确认。";
       const location = hibernating ? "雨眠中，按最后确认的位置规划。" : "";
-      routeMessage("地图估计 · " + location + (next ? `前往 ${goal.room} · ${result.total_steps} 次换房。下一站 ${next}${hint}。${crossing}${advisory}`
-        : crossing ? crossing + advisory : `已在目标房间 ${start}。`));
+      routeMessage(next ? [
+        location ? "地图估计 · " + location : "地图估计",
+        `前往 ${goal.room} · ${result.total_steps} 次换房`,
+        `下一站 ${next}${hint}。${crossing}${advisory}`,
+      ] : "地图估计 · " + location + (crossing ? crossing + advisory : `已在目标房间 ${start}。`));
     }
     if (chart.data?.id === region && chart.data.map_id === mapId) chart.renderRoute(route);
   } catch (error) {
@@ -849,7 +875,9 @@ async function search() {
       if (browseTarget) setText("plan-room", `设为目的地 · ${browseTarget.id}`);
       $("search").value = "";
       list.hidden = true;
+      list.replaceChildren();
       loadRegion(selection.map, result.region, true, result.room);
+      (browseTarget ? $("plan-room") : $("search")).focus();
     });
     list.append(button);
   }
@@ -937,8 +965,7 @@ function renderSidebar() {
   document.body.dataset.panel = activePanel;
   setText("drawer-title", panelNames[activePanel] || "地图面板");
   for (const [id, trigger] of panelButtons) {
-    const hud = $("hud-" + id);
-    trigger.setAttribute("aria-expanded", String(hud.hidden ? !hidden && (activePanel === id || activePanel === "all") : hud.open));
+    trigger.setAttribute("aria-expanded", String(panelIsOpen(id)));
   }
   document.body.dataset.sidebar = hidden ? "hidden" : "shown";
   $("toggle-sidebar").setAttribute("aria-expanded", String(!hidden));
@@ -981,6 +1008,11 @@ $("layer-panel").addEventListener("toggle", () => {
     if (!sidebarCollapsed) closeSidebar(false);
   }
 });
+function panelIsOpen(id) {
+  const hud = $("hud-" + id);
+  return hud.hidden ? !sidebarCollapsed && (activePanel === id || activePanel === "all") : hud.open;
+}
+
 function closeSidebar(restoreFocus = true) {
   sidebarCollapsed = true;
   renderSidebar();
@@ -1012,6 +1044,22 @@ for (const [id, trigger] of panelButtons) {
   });
 }
 $("close-sidebar").addEventListener("click", () => closeSidebar());
+
+// Only the drawer header owns the gesture, so long routes still scroll normally.
+const drawerHead = document.querySelector(".drawer-head");
+let swipeStart = null;
+drawerHead.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.target.closest("button") ||
+      !matchMedia("(max-width: 650px) and (orientation: portrait)").matches) return;
+  swipeStart = event.clientY;
+  drawerHead.setPointerCapture(event.pointerId);
+});
+drawerHead.addEventListener("pointerup", event => {
+  if (drawerHead.hasPointerCapture(event.pointerId) && swipeStart !== null && event.clientY - swipeStart >= 48) {
+    closeSidebar();
+  }
+});
+drawerHead.addEventListener("lostpointercapture", () => { swipeStart = null; });
 $("view-tools").addEventListener("toggle", () => {
   if (!$("view-tools").open) return;
   $("layer-panel").open = false;
@@ -1045,7 +1093,15 @@ $("immersive").addEventListener("click", () => {
   if (!enabled) $("view-tools").querySelector("summary").focus();
 });
 document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || $("token-dialog").open) return;
+  if ($("token-dialog").open || event.isComposing) return;
+  if (event.key === "/" && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      !event.target.closest("input, select, textarea, [contenteditable]") && document.body.dataset.immersive !== "true") {
+    event.preventDefault();
+    if (!panelIsOpen("browse")) $("open-browse").click();
+    $("search").select();
+    return;
+  }
+  if (event.key !== "Escape") return;
   if (document.body.dataset.immersive === "true") {
     immersive(false);
     $("view-tools").querySelector("summary").focus();
@@ -1063,6 +1119,11 @@ $("theme").addEventListener("click", () => {
   document.documentElement.dataset.theme = theme;
   save("theme", theme);
   draw(true);
+});
+document.addEventListener("fullscreenchange", () => {
+  const label = document.fullscreenElement ? "退出全屏" : "进入全屏";
+  $("full").title = label;
+  $("full").setAttribute("aria-label", label);
 });
 $("full").addEventListener("click", async () => {
   try {
@@ -1095,6 +1156,11 @@ $("layer").addEventListener("change", (event) => {
 $("spoilers").addEventListener("change", () => { lastRouteKey = ""; if (destination) refreshRoute(); });
 $("near-shelter").addEventListener("click", () => setDestination("@shelter"));
 $("quick-shelter").addEventListener("click", () => setDestination("@shelter"));
+$("guide-details").addEventListener("click", () => {
+  if (!panelIsOpen("navigate")) $("open-navigate").click();
+  else $("panel-navigate").scrollIntoView({block: "nearest"});
+  if (route) $("route-steps-panel").open = true;
+});
 $("guide-exit").addEventListener("click", async () => {
   if (!route) return;
   if (chart.data?.id !== route.region || chart.data?.map_id !== route.map) {
@@ -1112,6 +1178,15 @@ $("plan-room").addEventListener("click", () => {
 });
 $("clear-route").addEventListener("click", clearRoute);
 $("search").addEventListener("input", search);
+$("search-form").addEventListener("keydown", event => {
+  if (event.isComposing || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  const buttons = [...$("results").querySelectorAll("button")];
+  if (!buttons.length) return;
+  event.preventDefault();
+  const index = buttons.indexOf(event.target);
+  const next = event.key === "ArrowDown" ? index + 1 : index < 0 ? buttons.length - 1 : index - 1;
+  (buttons[next] ?? $("search")).focus();
+});
 $("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   $("results").querySelector("button")?.click();

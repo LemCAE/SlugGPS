@@ -131,8 +131,8 @@ async (page) => {
   await settings(true);
   await page.locator("#dock-navigate").check();
   await settings(false);
-  await page.locator("#hud-navigate summary").getByText("庇护所").waitFor();
-  await page.locator("#hud-navigate summary").click();
+  await page.locator("#hud-navigate > summary").getByText("庇护所").waitFor();
+  await page.locator("#hud-navigate > summary").click();
   await routeNote.filter({hasText: "前往 HI_S02"}).waitFor({state:"attached"});
   await page.keyboard.press("Escape");
   await page.screenshot({path: evidence + "/flat-map-hud.png", animations: "disabled"});

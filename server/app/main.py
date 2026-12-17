@@ -88,6 +88,9 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
                 return JSONResponse({"detail": "token_required"}, status_code=401,
                                     headers={"Cache-Control": "no-store"})
         response = await call_next(request)
+        # Revalidate the UI together, without invalidating cached map images.
+        if request.url.path in ("/", "/web/index.html") or request.url.path.startswith(("/web/styles/", "/web/src/")):
+            response.headers["Cache-Control"] = "no-cache"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"

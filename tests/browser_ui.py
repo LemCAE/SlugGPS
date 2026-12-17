@@ -97,7 +97,9 @@ def tablet_route(browser, origin, output):
     for _ in range(6):
         if page.locator("#route-edge").is_visible():
             break
+        width = page.locator(".leaflet-image-layer").first.evaluate("img => img.getBoundingClientRect().width")
         page.locator("#zoom-in").tap()
+        page.wait_for_function("w => document.querySelector('.leaflet-image-layer').getBoundingClientRect().width > w + 1", arg=width, timeout=3000)
         page.wait_for_function("!document.querySelector('#map').classList.contains('leaflet-zoom-anim')")
     if not page.locator("#route-edge").is_visible():
         page.locator("#map").focus()
@@ -149,6 +151,37 @@ def tablet_route(browser, origin, output):
     page.close()
 
 
+def route_interactions(browser, origin):
+    page, errors = start(browser, origin, 390, 844, touch=True)
+    page.keyboard.press("/")
+    expect(page.locator("#search")).to_be_focused()
+    page.locator("#search").fill("HI_S03")
+    result = page.locator("#results button").first
+    expect(result).to_contain_text("HI_S03")
+    page.keyboard.press("ArrowDown")
+    expect(result).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(page.locator("#search")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#plan-room")).to_be_focused()
+    page.locator("#plan-room").tap()
+    expect(page.locator("#guide-next")).to_have_text("→ HI_S03")
+    page.locator("#guide-details").tap()
+    page.locator("#route-steps button").last.tap()
+    expect(page.locator("#map")).to_have_attribute("data-focused-room", "HI_S03")
+    expect(page.locator("#follow")).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("#guide-next")).to_have_text("→ HI_S03")
+    page.locator("#guide-details").tap()
+    header = inside(page, ".drawer-head")
+    cdp = page.context.new_cdp_session(page)
+    for action, dy in (("touchStart", 20), ("touchMove", 90), ("touchEnd", None)):
+        points = [] if dy is None else [{"x": 100, "y": header["y"] + dy}]
+        cdp.send("Input.dispatchTouchEvent", {"type": action, "touchPoints": points})
+    expect(page.locator("#sidebar")).to_be_hidden()
+    assert not errors, errors
+    page.close()
+
+
 def phone_tools(browser, origin):
     page, errors = start(browser, origin, 390, 844, touch=True, name="creatures-su")
     page.locator("#layer-panel > summary").tap()
@@ -192,6 +225,7 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
         viewports(browser, args.origin, args.output)
+        route_interactions(browser, args.origin)
         tablet_route(browser, args.origin, args.output)
         phone_tools(browser, args.origin)
         browser.close()

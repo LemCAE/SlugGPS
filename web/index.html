@@ -3,31 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101c1a">
+  <meta name="theme-color" content="#101d21">
   <meta name="description" content="雨世界局域网实时地图">
   <title>SlugGPS · 雨世界实时地图</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/web/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/web/styles/main.css">
-  <link rel="stylesheet" href="/web/styles/shell.css">
+  <link rel="stylesheet" href="/web/styles/main.css?v=20261215-3">
+  <link rel="stylesheet" href="/web/styles/shell.css?v=20261215-3">
   <script src="/web/vendor/leaflet/leaflet.js" defer></script>
-  <script src="/web/src/app.js" type="module"></script>
+  <script src="/web/src/app.js?v=20261215-3" type="module"></script>
 </head>
 <body data-sidebar="hidden">
   <header class="topbar">
-    <div class="brand"><i class="brand-mark" aria-hidden="true"></i><strong>SlugGPS</strong></div>
+    <div class="brand"><svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M23 6 18 19 8 25l5-13Z" fill="currentColor"/><circle cx="15.5" cy="15.5" r="2" fill="var(--ground)"/></svg><strong>Slug<span>GPS</span></strong></div>
+    <div class="place" aria-live="polite">
+      <div class="place-name"><span id="region-code">—</span><h1 id="region-name">地图</h1></div>
+      <p><span id="region-en"></span><span id="detail-indicator"></span><span id="map-source" hidden>社区预览</span></p>
+    </div>
     <button id="open-live" class="top-location" type="button" aria-controls="panel-live" aria-expanded="false">
-      <span class="location-mark" aria-hidden="true">⊙</span>
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
       <span><span class="top-caption">当前位置</span><strong id="top-room">等待位置</strong></span>
       <span id="top-motion" hidden></span>
     </button>
+    <div class="weather" id="weather" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 15a5 5 0 0 1 0-10 7 7 0 0 1 13 3 3.5 3.5 0 0 1 0 7M9 14l-2 5m7-5-3 8m8-8-2 5"/></svg><strong id="top-rain" aria-label="降雨"></strong></div>
     <div class="connection">
       <span id="source" class="source" hidden></span>
       <span id="connection" data-state="offline" role="status"><i></i><span>正在连接</span></span>
     </div>
-    <nav class="top-tools" aria-label="地图面板">
-      <button id="open-browse" type="button" aria-controls="panel-browse" aria-expanded="false"><span aria-hidden="true">⌕</span> 查房</button>
-      <button id="open-navigate" type="button" aria-controls="panel-navigate" aria-expanded="false"><span aria-hidden="true">↗</span> 路线</button>
+    <nav class="top-tools" aria-label="地图工具">
+      <button id="open-browse" type="button" aria-keyshortcuts="/" title="查房（/）" aria-controls="panel-browse" aria-expanded="false"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6"/></svg> 查房</button>
+      <button id="open-navigate" type="button" aria-controls="panel-navigate" aria-expanded="false"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0m0 0h9a3 3 0 0 0 0-6H7a3 3 0 0 1 0-6h9m0 0a3 3 0 1 0 6 0 3 3 0 0 0-6 0"/></svg> 路线</button>
+      <button id="full" type="button" title="进入全屏" aria-label="进入全屏">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>
+          <path d="M9 3v6H3m18 0h-6V3m0 18v-6h6M3 15h6v6"/>
+        </svg>
+      </button>
     </nav>
   </header>
   <main>
@@ -60,15 +71,15 @@
         </div>
         <form id="search-form" role="search">
           <label class="sr-only" for="search">搜索区域或房间</label>
-          <div class="search-field"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="搜索区域或房间"></div>
+          <div class="search-field"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="搜索区域或房间" aria-controls="results"></div>
           <div id="results" class="results" hidden></div>
         </form>
         <button id="plan-room" class="plan-room" type="button" hidden></button>
       </section></div>
       <div id="home-navigate"><section id="panel-navigate" class="navigate">
-        <div class="section-head"><h2>导航</h2><div class="section-actions"><button id="clear-route" class="quiet" hidden>清除</button><button type="button" class="dock-panel" data-dock="navigate">↗</button></div></div>
-        <button id="near-shelter" class="shelter-button"><span class="poi-shape shelter-shape" aria-hidden="true"></span>最近庇护所</button>
-        <p id="route-note">在地图上点选房间，或先查房再设为目的地。</p>
+        <div class="section-head"><h2>导航</h2><div class="section-actions"><button id="clear-route" class="quiet" hidden>清除路线</button><button type="button" class="dock-panel" data-dock="navigate">↗</button></div></div>
+        <button id="near-shelter" class="shelter-button"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H3zM9 20v-7h6v7"/></svg>最近庇护所</button>
+        <p id="route-note" role="status">在地图上点选房间，或先查房再设为目的地。</p>
         <details id="route-steps-panel" hidden><summary>查看途经房间</summary><ol id="route-steps"></ol></details>
       </section></div>
     </aside>
@@ -80,27 +91,22 @@
           <details id="hud-browse" name="map-hud" hidden><summary>浏览地图</summary></details>
           <details id="hud-navigate" name="map-hud" hidden><summary>导航<span id="hud-destination" hidden></span></summary></details>
         </div>
-        <div class="place" aria-live="polite">
-          <div class="place-name"><span id="region-code">—</span><h1 id="region-name">地图</h1></div>
-          <p><span id="region-en"></span><span id="detail-indicator"></span><span id="map-source" hidden>社区预览</span></p>
-        </div>
       </div>
       <div class="map-controls" aria-label="地图工具">
         <div class="control-stack">
-          <button id="follow" aria-pressed="true" title="开启或暂停平稳跟随"><span aria-hidden="true">⌁</span>跟随</button>
-          <button id="locate" title="回到玩家位置"><span aria-hidden="true">⊙</span>定位</button>
-          <button id="focus-room" title="聚焦当前房间" aria-label="聚焦当前房间"><span aria-hidden="true">▣</span>房间</button>
+          <button id="follow" aria-pressed="true" title="开启或暂停平稳跟随"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 3 3 11l8 2 2 8Z"/></svg>跟随</button>
+          <button id="locate" title="回到玩家位置"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></svg>定位</button>
+          <button id="focus-room" title="聚焦当前房间" aria-label="聚焦当前房间"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 9h8v6H8z"/></svg>房间</button>
         </div>
         <div class="control-stack">
           <button id="zoom-in" aria-label="放大">+</button>
           <button id="zoom-out" aria-label="缩小">−</button>
-          <button id="fit" title="返回区域总览" aria-label="返回区域总览">⤢</button>
+          <button id="fit" title="返回区域总览" aria-label="返回区域总览"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6M4 4l6 6m4 4 6 6"/></svg></button>
         </div>
         <details id="view-tools" class="control-stack map-layout-stack">
           <summary>视图</summary>
           <div class="view-options">
             <button id="theme" title="切换浅色或深色主题" aria-label="切换主题">◐</button>
-            <button id="full" title="切换全屏" aria-label="切换全屏">⛶</button>
             <button id="toggle-sidebar" title="折叠或显示侧栏" aria-label="折叠侧栏" aria-controls="sidebar" aria-expanded="true">◧</button>
             <button id="immersive" title="切换纯地图模式" aria-label="切换纯地图模式" aria-pressed="false">⌗</button>
           </div>
@@ -108,14 +114,14 @@
       </div>
       <button id="route-edge" class="route-edge" type="button" hidden><span aria-hidden="true">➜</span><span></span></button>
       <div class="guide" id="guide" hidden>
-        <div class="guide-copy" aria-live="polite">
-          <div class="guide-kicker"><span id="guide-kind">下一根管</span><span id="guide-confidence" class="guide-confidence">地图估计</span></div>
+        <button type="button" id="guide-details" class="guide-copy" aria-live="polite" aria-controls="panel-navigate" title="查看路线详情">
+          <span class="guide-kicker"><span id="guide-kind">下一根管</span><span id="guide-confidence" class="guide-confidence">地图估计</span></span>
           <strong id="guide-next">—</strong>
           <span id="guide-meta"></span>
-        </div>
+        </button>
         <button id="guide-exit" type="button" aria-label="在地图上查看下一根管">管口 <span aria-hidden="true">↗</span></button>
       </div>
-      <button id="quick-shelter" class="quick-shelter" type="button"><span class="poi-shape shelter-shape" aria-hidden="true"></span> 最近庇护所</button>
+      <button id="quick-shelter" class="quick-shelter" type="button"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H3zM9 20v-7h6v7"/></svg> 最近庇护所</button>
       <div id="map-message" class="map-message" role="status" hidden></div>
       <div class="map-footer">
         <div class="legend" aria-label="地图图例">
@@ -126,7 +132,7 @@
           <label class="sr-only" for="layer">地图布局与层级</label>
           <select id="layer"><option value="all">全部层级</option><option value="flat">平铺地图</option><option value="0">层级 1</option><option value="1">层级 2</option><option value="2">层级 3</option></select>
           <details id="layer-panel">
-            <summary>图层与设置</summary>
+            <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>图层与设置</summary>
             <div class="layer-panel-card">
               <fieldset class="settings-group">
                 <legend>显示在地图 HUD</legend>

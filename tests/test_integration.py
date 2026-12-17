@@ -45,6 +45,17 @@ class IntegrationTests(unittest.TestCase):
                 self.send(snapshot(self.provider, "new", 2, "SU", "B", "paused", 1, False))
                 self.assertEqual(second.receive_json()["connection"], "live")
 
+    def test_ui_cache_revalidation(self):
+        for path in ("/", "/web/index.html", "/web/styles/shell.css", "/web/src/app.js", "/web/src/chart.js"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["cache-control"], "no-cache")
+                if path.endswith((".css", ".js")):
+                    cached = self.client.get(path, headers={"If-None-Match": response.headers["etag"]})
+                    self.assertEqual(cached.status_code, 304)
+                    self.assertEqual(cached.headers["cache-control"], "no-cache")
+
     def test_http_catalog_image_search_and_route(self):
         self.assertEqual(self.client.get("/api/health").json()["udp_bind"], "127.0.0.1")
         self.assertEqual(self.client.get("/api/maps").json()[0]["id"], "white")
