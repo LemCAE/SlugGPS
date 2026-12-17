@@ -100,6 +100,13 @@ for (const [id, initial, onChange] of [["refresh-rate", "10", connect], ["wall-p
   });
 }
 
+// Inspect recent loads from a connected tablet with window.slugGPSLoads.
+const loads = window.slugGPSLoads = [];
+function recordLoad(path, started, stages) {
+  loads.push({path: String(path), total: Math.round(performance.now() - started), ...stages});
+  if (loads.length > 80) loads.shift();
+}
+
 async function fetchLocal(path, signal) {
   const headers = token ? {Authorization: "Bearer " + token} : {};
   const response = await fetch(path, {headers, signal});
@@ -118,7 +125,16 @@ async function fetchLocal(path, signal) {
   return response;
 }
 
-const getJson = async (path, signal) => (await fetchLocal(path, signal)).json();
+async function getJson(path, signal) {
+  const start = performance.now();
+  const response = await fetchLocal(path, signal);
+  const headers = performance.now();
+  const data = await response.json();
+  if (path.startsWith("/api/maps")) recordLoad(path, start, {
+    wait: Math.round(headers - start), server: response.headers.get("Server-Timing")
+  });
+  return data;
+}
 const detailLayer = new DetailLayer(chart, getJson, jumpTo, targetAllowed);
 const liveCreatureLayer = new LiveCreatureLayer(chart);
 
@@ -309,7 +325,10 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
       }
       followRoom();
     }
+    const renderStart = performance.now();
     draw(true);
+    requestAnimationFrame(() => requestAnimationFrame(() =>
+      recordLoad(code + "/overlay-frame", renderStart, {})));
     await loadTerrain();
     if (signal.aborted) return;
     if (request.focus && chart.focusedRoom !== request.focus.room) chart.fitRoom(request.focus.room, request.focus.point);
@@ -340,7 +359,9 @@ async function loadTerrain() {
     const path = new URL(layer.image, location.origin);
     path.searchParams.set("palette", palette);
     path.searchParams.set("palette_rev", "1");
+    const start = performance.now();
     const response = await fetchLocal(path, signal);
+    const headers = performance.now();
     let blob;
     if (palette === "dark-walls" && response.headers.get("X-SlugGPS-Wall-Palette") !== palette) {
       await response.body?.cancel();
@@ -348,11 +369,15 @@ async function loadTerrain() {
     } else {
       blob = await response.blob();
     }
+    const downloaded = performance.now();
     const url = URL.createObjectURL(blob);
     try {
       const decoded = new Image();
       decoded.src = url;
       await decoded.decode();
+      recordLoad(path.pathname, start, {wait: Math.round(headers - start),
+        server: response.headers.get("Server-Timing"), download: Math.round(downloaded - headers),
+        decode: Math.round(performance.now() - downloaded), bytes: blob.size});
       return {layer: layer.id, url};
     } catch (error) {
       URL.revokeObjectURL(url);

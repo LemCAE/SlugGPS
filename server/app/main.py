@@ -63,6 +63,16 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
     sessions = Sessions(settings.stale, settings.disconnect)
     details = InstalledDetails(provider)
 
+    lag = {"latest_ms": 0, "peak_ms": 0}
+
+    async def monitor():
+        loop = asyncio.get_running_loop()
+        while True:
+            target = loop.time() + 0.25
+            await asyncio.sleep(0.25)
+            lag["latest_ms"] = max(0, round((loop.time() - target) * 1000))
+            lag["peak_ms"] = max(lag.values())
+
     @asynccontextmanager
     async def lifespan(app):
         transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
@@ -70,10 +80,14 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         )
         app.state.udp_port = transport.get_extra_info("sockname")[1]
         LOG.info("SlugGPS UDP listening on 127.0.0.1:%s", app.state.udp_port)
+        watcher = asyncio.create_task(monitor())
         try:
             yield
         finally:
             transport.close()
+            watcher.cancel()
+            with suppress(asyncio.CancelledError):
+                await watcher
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.sessions = sessions
@@ -87,7 +101,14 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
             if not equal_token(settings.token, auth):
                 return JSONResponse({"detail": "token_required"}, status_code=401,
                                     headers={"Cache-Control": "no-store"})
+        loop = asyncio.get_running_loop()
+        start = loop.time()
         response = await call_next(request)
+        if request.url.path.startswith("/api/maps"):
+            elapsed = (loop.time() - start) * 1000
+            response.headers["Server-Timing"] = f"app;dur={elapsed:.1f}"
+            if elapsed >= 500:
+                LOG.warning("Slow map response %s %.0f ms", request.url.path, elapsed)
         # Revalidate the UI together, without invalidating cached map images.
         if request.url.path in ("/", "/web/index.html") or request.url.path.startswith(("/web/styles/", "/web/src/")):
             response.headers["Cache-Control"] = "no-cache"
@@ -136,6 +157,7 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         session_id = received.packet.session_id if received else None
         return {"ok": True, "udp_bind": "127.0.0.1", "udp_port": app.state.udp_port, "map_version": provider.version,
                 "map_count": sum(item["region_count"] > 0 for item in provider.maps()),
+                "event_loop": lag.copy(), "flat_cache": details.flat_image.cache_info()._asdict(),
                 "accepted": sessions.accepted, "rejected": sessions.rejected,
                 "ignored": sessions.ignored, "connection": sessions.state()["connection"],
                 "creatures": sessions.creatures.diagnostics(source, session_id)}

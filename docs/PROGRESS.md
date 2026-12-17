@@ -1,5 +1,9 @@
 # 开发进度
 
+## 阶段 0 · 增加地图加载计时和并发基准
+
+运行 `python -m tools.map_benchmark`，本机 TestClient 双请求 SB 冷加载 3584 ms，重建应用后 2855 ms。SU、HI 冷加载 763、774 ms。浏览器用 `console.table(window.slugGPSLoads)` 查看最近请求及覆盖层绘制帧，服务端看 Server-Timing 和 `/api/health`。Python 80 项通过、7 项跳过。尚无真实局域网平板和游戏运行时数据。
+
 ## Navigation Builder Phase 0
 
 - 已从本机 Rain World v1.11.8 导出原版和 Downpour 的 14 个剧情版别、268 个剧情区域记录。19,403 个房间实例通过结构与哈希校验，合计 1,631 份唯一地形，重复率 91.59%，有向出口组合 92,286。压缩数据约 6.73 MiB，报告见 `runtime/navigation-builder/full/report.json`。
