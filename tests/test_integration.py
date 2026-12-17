@@ -56,6 +56,15 @@ class IntegrationTests(unittest.TestCase):
                     self.assertEqual(cached.status_code, 304)
                     self.assertEqual(cached.headers["cache-control"], "no-cache")
 
+    def test_flat_cache_restart(self):
+        url = "/api/maps/white/regions/SU/layers/flat.svg"
+        first = self.client.get(url)
+        self.assertEqual(first.status_code, 200)
+        self.assertIn("app;dur=", first.headers["server-timing"])
+        with TestClient(create_app(self.provider, Settings(udp_port=0))) as other:
+            self.assertEqual(other.get(url).content, first.content)
+            self.assertEqual(other.get("/api/health").json()["flat_cache"]["disk_hits"], 1)
+
     def test_http_catalog_image_search_and_route(self):
         self.assertEqual(self.client.get("/api/health").json()["udp_bind"], "127.0.0.1")
         self.assertEqual(self.client.get("/api/maps").json()[0]["id"], "white")

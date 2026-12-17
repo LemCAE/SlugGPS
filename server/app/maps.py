@@ -3,6 +3,7 @@ from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+import json
 import re
 
 from PIL import Image
@@ -167,6 +168,32 @@ def flat_layout(rooms, origins, connections):
         rooms[name]["flat"] = [y - bottom, x - left]
     return [[0, 0], [max(box[3] for box in placed.values()) - bottom,
                      max(box[2] for box in placed.values()) - left]]
+
+
+def cached_layout(cache, rooms, origins, connections):
+    key = json.dumps(["placement-v3", rooms, origins, connections])
+    output = cache / (sha256(key.encode()).hexdigest() + ".layout.json")
+    if output.is_file():
+        try:
+            bounds, positions = json.loads(output.read_text(encoding="utf8"))
+            if positions.keys() == rooms.keys():
+                for name, position in positions.items():
+                    rooms[name]["flat"] = position
+                return bounds
+        except (ValueError, AttributeError, TypeError):
+            pass  # Rebuild incomplete cache entries from installed assets.
+    bounds = flat_layout(rooms, origins, connections)
+    if bounds:
+        cache.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps([bounds, {k: v["flat"] for k, v in rooms.items()}])
+        with NamedTemporaryFile(dir=cache, delete=False) as file:
+            temporary = Path(file.name)
+        try:
+            temporary.write_text(payload, encoding="utf8")
+            temporary.replace(output)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return bounds
 
 
 class InstalledMapProvider:
@@ -338,7 +365,7 @@ class InstalledMapProvider:
             connections[source] = edges
         url = f"/api/maps/{map_id}/regions/{code}/layers"
         revision = atlas.stat().st_mtime_ns
-        flat_bounds = flat_layout(rooms, dev_origins, connections)
+        flat_bounds = cached_layout(self.cache, rooms, dev_origins, connections)
         return {
             "id": code, "map_id": map_id, "english": english, "name": REGION_LABELS.get(code, english),
             "bounds": [[0, 0], [height, width]], "rooms": rooms, "connections": connections,

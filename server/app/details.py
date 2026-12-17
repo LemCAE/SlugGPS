@@ -1,6 +1,10 @@
 """Room detail adapter for the same installed assets used by the region atlas."""
 from collections import defaultdict
 from functools import lru_cache
+from hashlib import sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Lock
 import json
 import math
 import re
@@ -232,6 +236,9 @@ def read_objects(settings, room, tags, symbols, campaign):
 class InstalledDetails:
     def __init__(self, provider):
         self.maps = provider
+        self.flat_locks = [Lock() for _ in range(32)]
+        self.cached_flat = lru_cache(maxsize=8)(self._load_flat)
+        self.disk_hits = 0
         self.symbol_root = provider.cache.parent / "map-symbols"
 
     @lru_cache(maxsize=1)
@@ -321,11 +328,42 @@ class InstalledDetails:
         tags, spawns = world_details(world, campaign)
         return parse_world(world, campaign), tags, spawns
 
-    @lru_cache(maxsize=8)
     def flat_image(self, map_id, code, palette="light-walls"):
         region = self.maps.region(map_id, code)
         if not region or not region.get("flat"):
             return None
+        key = (map_id, code, palette)
+        with self.flat_locks[hash(key) % len(self.flat_locks)]:
+            return self.cached_flat(*key)
+
+    def _load_flat(self, map_id, code, palette):
+        region = self.maps.region(map_id, code)
+        # Geometry depends on actual room files, including mod overrides.
+        inputs = []
+        for name, room in region["rooms"].items():
+            path = self.room_path(map_id, name, ("",))
+            stat = path.stat() if path else None
+            inputs.append((name, room["flat"], room["width"], room["height"],
+                           str(path), stat and (stat.st_size, stat.st_mtime_ns)))
+        key = json.dumps(["flat-v1", region["flat"], palette, inputs])
+        output = self.maps.cache / (sha256(key.encode()).hexdigest() + ".svg")
+        if output.is_file():
+            svg = output.read_text(encoding="utf8")
+            if svg.startswith("<svg ") and svg.endswith("</svg>"):
+                self.disk_hits += 1
+                return svg
+        svg = self._render_flat(map_id, code, palette, region)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=output.parent, delete=False) as file:
+            temporary = Path(file.name)
+        try:
+            temporary.write_text(svg, encoding="utf8")
+            temporary.replace(output)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return svg
+
+    def _render_flat(self, map_id, code, palette, region):
         height, width = region["flat"]["bounds"][1]
         walls, air = ("#233833", "#53706b") if palette == "dark-walls" else ("#53706b", "#233833")
         parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">']

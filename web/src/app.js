@@ -216,9 +216,35 @@ function options(select, list, label, group) {
   select.disabled = !list.length;
 }
 
-function showMessage(message) {
+const regionLists = new Map();
+async function mapRead(signal, read) {
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal.aborted) cancel();
+    signal.addEventListener("abort", cancel);
+    const timer = setTimeout(cancel, 12000);
+    try {
+      return await read(controller.signal);
+    } catch (error) {
+      if (signal.aborted || attempt || (error.status && error.status < 500)) throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+}
+
+function showMessage(message, retry) {
   setText("map-message", message);
   $("map-message").hidden = !message;
+  if (retry) {
+    const button = document.createElement("button");
+    button.textContent = "重新加载";
+    button.style.pointerEvents = "auto";
+    button.onclick = retry;
+    $("map-message").append(button);
+  }
 }
 
 function setFollow(value, center = false) {
@@ -259,7 +285,7 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
     if (focusRoom) mapRequest.focus = focusRoom;
     return;
   }
-  if (selection.map === mapId && selection.region === code && chart.data && chart.layout === layout) {
+  if (selection.map === mapId && selection.region === code && chart.data?.id === code && chart.data.map_id === mapId && chart.layout === layout) {
     if (focusRoom) {
       chart.fitRoom(focusRoom.room, focusRoom.point);
       draw(true);
@@ -292,8 +318,11 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
       options($("region"), [], () => "");
       return;
     }
-    regions = await getJson(`/api/maps/${mapId}/regions`, signal);
+    const list = regionLists.get(mapId) ?? await mapRead(signal,
+      s => getJson("/api/maps/" + mapId + "/regions", s));
     if (signal.aborted) return;
+    regionLists.set(mapId, list);
+    regions = list;
     options($("region"), regions, (item) => `${item.id}  ${item.name}`, (item) => regionRoles[item.role]);
     if (!code) code = regions.find((item) => item.role === "story")?.id ?? regions[0]?.id;
     selection.region = code;
@@ -308,7 +337,7 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
         : `区域 ${code ?? "—"} 暂无地图资源`);
       return;
     }
-    const data = await getJson(`/api/maps/${mapId}/regions/${code}`, signal);
+    const data = await mapRead(signal, s => getJson("/api/maps/" + mapId + "/regions/" + code, s));
     if (signal.aborted) return;
     $("map-source").hidden = data.source !== "community_preview";
     const remembered = !keepZoom && !request.focus ? savedViews[viewKey(data.map_id, data.id, layout)] : null;
@@ -334,8 +363,8 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
     if (request.focus && chart.focusedRoom !== request.focus.room) chart.fitRoom(request.focus.room, request.focus.point);
   } catch (error) {
     if (!signal.aborted) {
-      chart.clear();
-      showMessage(error.status === 401 ? "需要访问令牌" : "无法读取地图，请检查游戏安装和服务日志。");
+      showMessage(error.status === 401 ? "需要访问令牌" : "无法读取地图，请检查服务连接。",
+        () => loadRegion(mapId, code, preserveZoom, request.focus));
     }
   } finally {
     if (mapRequest === request) mapRequest = null;
@@ -360,15 +389,16 @@ async function loadTerrain() {
     path.searchParams.set("palette", palette);
     path.searchParams.set("palette_rev", "1");
     const start = performance.now();
-    const response = await fetchLocal(path, signal);
-    const headers = performance.now();
-    let blob;
-    if (palette === "dark-walls" && response.headers.get("X-SlugGPS-Wall-Palette") !== palette) {
-      await response.body?.cancel();
-      blob = await darkWalls(await (await fetchLocal(layer.image, signal)).blob());
-    } else {
-      blob = await response.blob();
-    }
+    const {headers, server, blob} = await mapRead(signal, async child => {
+      const response = await fetchLocal(path, child);
+      const headers = performance.now();
+      const server = response.headers.get("Server-Timing");
+      if (palette === "dark-walls" && response.headers.get("X-SlugGPS-Wall-Palette") !== palette) {
+        await response.body?.cancel();
+        return {headers, server, blob: await darkWalls(await (await fetchLocal(layer.image, child)).blob())};
+      }
+      return {headers, server, blob: await response.blob()};
+    });
     const downloaded = performance.now();
     const url = URL.createObjectURL(blob);
     try {
@@ -376,29 +406,26 @@ async function loadTerrain() {
       decoded.src = url;
       await decoded.decode();
       recordLoad(path.pathname, start, {wait: Math.round(headers - start),
-        server: response.headers.get("Server-Timing"), download: Math.round(downloaded - headers),
+        server, download: Math.round(downloaded - headers),
         decode: Math.round(performance.now() - downloaded), bytes: blob.size});
-      return {layer: layer.id, url};
+      if (signal.aborted || data !== chart.data) return URL.revokeObjectURL(url);
+      const old = chart.images.find(entry => entry.layer === layer.id);
+      if (old) {
+        old.image.remove();
+        URL.revokeObjectURL(old.url);
+        chart.images.splice(chart.images.indexOf(old), 1);
+      }
+      const image = chart.addImage(layer.id, url);
+      chart.toggleImage({layer: layer.id, image}, $("layer").value, $("spoilers").checked ? roomLog() : null);
     } catch (error) {
       URL.revokeObjectURL(url);
       throw error;
     }
   }));
-  const images = results.filter(result => result.status === "fulfilled").map(result => result.value);
   if (terrainRequest === controller) terrainRequest = null;
-  if (signal.aborted || data !== chart.data) {
-    images.forEach(({url}) => URL.revokeObjectURL(url));
-    return;
-  }
-  if (images.length) {
-    chart.clearImages();
-    const visibleRooms = $("spoilers").checked ? roomLog() : null;
-    for (const {layer, url} of images) {
-      const image = chart.addImage(layer, url);
-      chart.toggleImage({layer, image}, $("layer").value, visibleRooms);
-    }
-  }
-  showMessage(images.length < results.length ? "部分地图图层不可用。" : "");
+  if (signal.aborted || data !== chart.data) return;
+  if (results.some(result => result.status === "rejected")) showMessage("部分地图图层不可用。", loadTerrain);
+  else showMessage("");
 }
 
 function updatePaletteControl(data) {

@@ -1,5 +1,9 @@
 # 开发进度
 
+## 阶段 1 · 持久化布局和地形并改善地图加载恢复
+
+同一基准重建应用后 SB 双请求 22/21 ms，SU 17 ms，HI 20 ms。冷生成 SB 约 2 秒。按实时区域后台预热默认配色及相邻区域。前端图层逐个显示，读取超时 12 秒、重试一次。Python 81 项通过、7 项跳过，Edge 模拟遥测桌面、平板、手机 UI 通过。真实局域网 P95、后台预热对实际游戏的影响仍待测。
+
 ## 阶段 0 · 增加地图加载计时和并发基准
 
 运行 `python -m tools.map_benchmark`，本机 TestClient 双请求 SB 冷加载 3584 ms，重建应用后 2855 ms。SU、HI 冷加载 763、774 ms。浏览器用 `console.table(window.slugGPSLoads)` 查看最近请求及覆盖层绘制帧，服务端看 Server-Timing 和 `/api/health`。Python 80 项通过、7 项跳过。尚无真实局域网平板和游戏运行时数据。

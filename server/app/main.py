@@ -39,6 +39,7 @@ class Settings:
     token: str | None = None
     stale: float = 1.5
     disconnect: float = 6.0
+    prewarm: bool = False
 
 
 def same_origin(headers, scheme):
@@ -73,6 +74,35 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
             lag["latest_ms"] = max(0, round((loop.time() - target) * 1000))
             lag["peak_ms"] = max(lag.values())
 
+    async def prewarm():
+        previous = None
+        while True:
+            await asyncio.sleep(1)
+            received = sessions.active_received()
+            if not received or sessions.state()["connection"] != "live":
+                continue
+            packet = received.packet
+            if not packet.region or packet.status != "playing":
+                continue
+            map_id, code = map_choice(packet.campaign, packet.map_variant), packet.region.upper()
+            if previous == (map_id, code):
+                continue
+            previous = map_id, code
+            try:
+                region = await asyncio.to_thread(provider.region, map_id, code)
+                if not region or not region.get("flat"):
+                    continue
+                neighbors = {part for room in region["rooms"] if room.startswith("GATE_")
+                             for part in room.split("_")[1:] if part != code and provider.files(map_id, part)}
+                for target in [code, *sorted(neighbors)]:
+                    await asyncio.sleep(1)
+                    latest = sessions.active_received()
+                    if not latest or latest.packet.region != packet.region or latest.packet.campaign != packet.campaign:
+                        break
+                    await asyncio.to_thread(details.flat_image, map_id, target, "light-walls")
+            except (OSError, ValueError, KeyError):
+                LOG.exception("Map prewarm failed for %s/%s", map_id, code)
+
     @asynccontextmanager
     async def lifespan(app):
         transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
@@ -80,14 +110,16 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         )
         app.state.udp_port = transport.get_extra_info("sockname")[1]
         LOG.info("SlugGPS UDP listening on 127.0.0.1:%s", app.state.udp_port)
-        watcher = asyncio.create_task(monitor())
+        watchers = [asyncio.create_task(monitor())]
+        if settings.prewarm:
+            watchers.append(asyncio.create_task(prewarm()))
         try:
             yield
         finally:
             transport.close()
-            watcher.cancel()
-            with suppress(asyncio.CancelledError):
-                await watcher
+            for watcher in watchers:
+                watcher.cancel()
+            await asyncio.gather(*watchers, return_exceptions=True)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.sessions = sessions
@@ -157,7 +189,7 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         session_id = received.packet.session_id if received else None
         return {"ok": True, "udp_bind": "127.0.0.1", "udp_port": app.state.udp_port, "map_version": provider.version,
                 "map_count": sum(item["region_count"] > 0 for item in provider.maps()),
-                "event_loop": lag.copy(), "flat_cache": details.flat_image.cache_info()._asdict(),
+                "event_loop": lag.copy(), "flat_cache": {**details.cached_flat.cache_info()._asdict(), "disk_hits": details.disk_hits},
                 "accepted": sessions.accepted, "rejected": sessions.rejected,
                 "ignored": sessions.ignored, "connection": sessions.state()["connection"],
                 "creatures": sessions.creatures.diagnostics(source, session_id)}
@@ -273,7 +305,7 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         if svg is None:
             raise HTTPException(404, "unknown_layer")
         return Response(svg, media_type="image/svg+xml",
-                        headers={"Cache-Control": "private, max-age=3600", "X-SlugGPS-Wall-Palette": palette})
+                        headers={"Cache-Control": "private, no-cache", "X-SlugGPS-Wall-Palette": palette})
 
     @app.get("/api/route")
     def route(map_id: str, region: str, start: str, target: str, target_region: str | None = None,
@@ -453,7 +485,7 @@ def main():
             if game:
                 command.extend(["--game", str(game)])
             simulator = subprocess.Popen(command, cwd=ROOT)
-        uvicorn.run(create_app(provider, Settings(udp_port=udp_port, token=token), route_planner=route_planner),
+        uvicorn.run(create_app(provider, Settings(udp_port=udp_port, token=token, prewarm=True), route_planner=route_planner),
                     host=bind, port=port,
                     ws_max_size=4096, ws_max_queue=4, timeout_graceful_shutdown=2,
                     proxy_headers=False, access_log=False)
