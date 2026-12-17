@@ -2,6 +2,12 @@
 
 雨世界的局域网第二屏地图。Windows 游戏电脑运行服务，手机、平板和其他电脑通过浏览器查看剧情地图、实时房间与玩家位置。
 
+## Windows 独立包
+
+解压 `SlugGPS-Windows-x64-0.3.0.zip` 到可写且长期保留的目录，关闭游戏后双击 `install.cmd`。启动游戏，在 Remix 启用 SlugGPS 并保存自动启动和局域网选项。升级时关闭服务与游戏后解压新版并重新安装，原位更新保留 runtime 配置。卸载时关闭游戏并执行 `uninstall.cmd`，解压目录保留。独立包不含游戏资源、图标缓存和社区预览缓存。
+
+开发者先用 Windows x64 Python 3.14 在项目虚拟环境安装 requirements.txt，运行 `scripts/build_mod.ps1`，将 [官方嵌入式运行时](https://www.python.org/ftp/python/3.14.5/python-3.14.5-embed-amd64.zip) 放进 runtime，再运行 `python -m tools.build_portable`。构建脚本校验运行时 SHA-256，结果位于 runtime/dist。
+
 ## 先看演示
 
 1. 在 Windows 游戏电脑双击 [start_demo.cmd](start_demo.cmd)。
