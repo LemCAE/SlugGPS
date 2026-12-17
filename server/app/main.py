@@ -26,7 +26,9 @@ import uvicorn
 from tools.discovery import locate_game
 from .details import InstalledDetails, SAFE_SYMBOL, preview_den
 from .live import Receiver, Sessions
-from .maps import InstalledMapProvider, find_region_route, map_choice
+from .maps import InstalledMapProvider, map_choice
+from .route_worker import Engine, LegacyRoute, ExperimentalRoute, RouteWorker
+from concurrent.futures.process import BrokenProcessPool
 from .route_planner import CostWeights, Goal, Location, Options, RoomId
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,6 +68,14 @@ def equal_token(expected, supplied):
 def create_app(provider, settings=Settings(), *, route_planner=None):
     sessions = Sessions(settings.stale, settings.disconnect)
     details = InstalledDetails(provider)
+    worker = route_planner if isinstance(route_planner, RouteWorker) else None
+    engine = worker or Engine(provider, details, route_planner)
+
+    def plan(request):
+        try:
+            return engine.plan(request)
+        except (BrokenProcessPool, TimeoutError) as error:
+            raise HTTPException(503, "route_worker_unavailable") from error
 
     lag = {"latest_ms": 0, "peak_ms": 0}
 
@@ -114,6 +124,8 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         app.state.udp_port = transport.get_extra_info("sockname")[1]
         LOG.info("SlugGPS UDP listening on 127.0.0.1:%s", app.state.udp_port)
         watchers = [asyncio.create_task(monitor())]
+        if worker:
+            watchers.append(asyncio.create_task(worker.watch(ROOT / "runtime/route-reload.json")))
         if settings.prewarm:
             watchers.append(asyncio.create_task(prewarm()))
         try:
@@ -361,9 +373,11 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
                                   missing_metrics_cost, estimated_cost, unknown_cost)
             options = Options(allow_unknown, frozenset(condition), throwables, weights)
             try:
-                return route_planner.plan(origin, Goal(destination, target == "@shelter"), options)
+                return plan(ExperimentalRoute(origin, Goal(destination, target == "@shelter"), options))
             except ValueError as error:
                 code = str(error)
+                if code == "experimental_route_snapshot_not_configured":
+                    raise HTTPException(503, code) from error
                 if code in ("unknown_room", "unknown_portal_slot"):
                     raise HTTPException(404, code) from error
                 if code in ("invalid_route_position", "cross_campaign_route", "invalid_route_cost"):
@@ -381,8 +395,8 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
             raise HTTPException(409, "community_preview_no_route")
         try:
             start_tile = (start_tile_x, start_tile_y) if start_tile_x is not None and start_tile_y is not None else None
-            return find_region_route(provider, map_id, start_region, start.upper(), target_region,
-                                     target if target == "@shelter" else target.upper(), details=details, start_tile=start_tile)
+            return plan(LegacyRoute(map_id, start_region, start.upper(), target_region,
+                                    target if target == "@shelter" else target.upper(), start_tile))
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -477,11 +491,6 @@ def main():
     try:
         if args.route_database and not args.route_snapshot:
             raise ValueError("--route-database requires --route-snapshot")
-        route_planner = None
-        if args.route_snapshot:
-            from .route_data import load_planner
-
-            route_planner = load_planner(args.route_snapshot, args.route_database)
         config = json.loads(args.config.read_text(encoding="utf-8-sig")) if args.config.is_file() else {}
         game = locate_game(args.game or config.get("game_directory"))
         provider = InstalledMapProvider(game, ROOT / "runtime/map-cache")
@@ -503,6 +512,7 @@ def main():
     print(f"SlugGPS  http://{bind}:{port}", flush=True)
     if not any(profile["region_count"] for profile in provider.maps()):
         print("Rain World maps unavailable. Set game_directory in runtime/config.json.", flush=True)
+    route_planner = RouteWorker(provider, args.route_snapshot, args.route_database)
     simulator = None
     try:
         if args.demo:
@@ -519,6 +529,7 @@ def main():
         else:
             server.run()
     finally:
+        route_planner.close()
         if simulator and simulator.poll() is None:
             simulator.terminate()
             simulator.wait(timeout=5)

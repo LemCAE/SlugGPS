@@ -12,6 +12,27 @@ def free_port(kind):
 
 
 class ManagedTest(unittest.TestCase):
+    def test_route_swap_and_rollback(self):
+        from tempfile import TemporaryDirectory
+        from tests.test_core import make_provider
+        from server.app.route_worker import LegacyRoute, RouteWorker
+        with TemporaryDirectory() as root:
+            worker = RouteWorker(make_provider(root))
+            try:
+                query = LegacyRoute("white", "SU", "A", "SU", "C", None)
+                result = worker.plan(query)
+                self.assertEqual(result["rooms"], ["A", "B", "C"])
+                before = worker.revision
+                with self.assertRaises(ValueError):
+                    worker.replace(None, "invalid")
+                self.assertEqual(before, worker.revision)
+                self.assertEqual(result, worker.plan(query))
+                worker.replace(None, None)
+                self.assertNotEqual(before, worker.revision)
+                self.assertEqual(result, worker.plan(query))
+            finally:
+                worker.close()
+
     def test_parent_pipe_and_external_owner(self):
         port = free_port(socket.SOCK_STREAM)
         args = [sys.executable, "-m", "server.app.main", "--managed", "--port", str(port),
