@@ -26,6 +26,10 @@
 
 卸载前可在 Remix 关闭 SlugGPS，退出游戏后执行 `scripts/uninstall_mod.ps1`。脚本核对已记录的文件哈希，再移除自己的安装文件。
 
+## 游戏内管理服务
+
+首次安装或升级时先运行 `scripts/setup.ps1`，再构建并执行 `scripts/install_mod.ps1`。安装记录会保存项目路径，移动项目后请重新安装。Remix 的 SlugGPS 设置可以启用「启动游戏时自动启动」和「允许局域网访问」，两项默认关闭。保存后重新进入设置启动服务，或下次启动游戏自动生效。地址可填 auto 或指定本机私有 IPv4。HTTP 端口以 Remix 设置为准，UDP 沿用 Mod 的 Telemetry.Port。服务只会管理自己启动的进程，手动服务仍由原终端管理。二维码不含访问令牌。
+
 ## 平板连接
 
 让平板和游戏电脑连进同一个局域网。双击 [start_lan.cmd](start_lan.cmd)，把终端打印的 `http://局域网地址:8765` 输入平板浏览器。多网卡时可执行 `scripts/start.ps1 -Lan -Address 192.168.x.x` 指定游戏电脑的私有 IPv4。若本机服务可用而平板无法打开，确认 Windows 当前网络类型和路由器客户端隔离。确需开放端口时，可用管理员 PowerShell 单独运行 [防火墙脚本](scripts/enable_lan_firewall.ps1)。它会确认一次，只开放指定 IP、TCP 端口、专用网络和本地子网。

@@ -123,6 +123,7 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.sessions = sessions
+    app.state.clients = 0
 
     @app.middleware("http")
     async def verify_http(request: Request, call_next):
@@ -377,6 +378,7 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
             while (await ws.receive())["type"] != "websocket.disconnect":
                 pass
 
+        app.state.clients += 1
         reader = asyncio.create_task(read_disconnect())
         previous = previous_transition = None
         next_frame = 0.0
@@ -408,13 +410,14 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         except (WebSocketDisconnect, OSError, asyncio.TimeoutError):
             pass
         finally:
+            app.state.clients -= 1
             reader.cancel()
             with suppress(asyncio.CancelledError, WebSocketDisconnect):
                 await reader
 
     @app.get("/", include_in_schema=False)
     async def index():
-        return FileResponse(ROOT / "web/index.html")
+        return FileResponse(ROOT / "web/index.html", headers={"X-SlugGPS": f"1/{settings.udp_port}"})
 
     app.mount("/web", StaticFiles(directory=ROOT / "web"), name="web")
     return app
@@ -440,6 +443,7 @@ def default_lan_ip():
 
 def main():
     parser = argparse.ArgumentParser(description="SlugGPS map service")
+    parser.add_argument("--managed", action="store_true")
     parser.add_argument("--config", type=Path, default=ROOT / "runtime/config.json")
     parser.add_argument("--game")
     parser.add_argument("--lan", nargs="?", const="auto")
@@ -485,10 +489,14 @@ def main():
             if game:
                 command.extend(["--game", str(game)])
             simulator = subprocess.Popen(command, cwd=ROOT)
-        uvicorn.run(create_app(provider, Settings(udp_port=udp_port, token=token, prewarm=True), route_planner=route_planner),
-                    host=bind, port=port,
-                    ws_max_size=4096, ws_max_queue=4, timeout_graceful_shutdown=2,
-                    proxy_headers=False, access_log=False)
+        app = create_app(provider, Settings(udp_port=udp_port, token=token, prewarm=True), route_planner=route_planner)
+        server = uvicorn.Server(uvicorn.Config(app, host=bind, port=port, ws_max_size=4096,
+                                ws_max_queue=4, timeout_graceful_shutdown=2, proxy_headers=False, access_log=False))
+        if args.managed:
+            from .managed import run
+            run(server, bind, port, udp_port)
+        else:
+            server.run()
     finally:
         if simulator and simulator.poll() is None:
             simulator.terminate()
