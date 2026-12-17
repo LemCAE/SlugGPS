@@ -2,6 +2,8 @@ import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from hashlib import sha256
+from uuid import uuid4
 import hmac
 import ipaddress
 import json
@@ -40,6 +42,7 @@ class Settings:
     stale: float = 1.5
     disconnect: float = 6.0
     prewarm: bool = False
+    watch_ui: bool = False
 
 
 def same_origin(headers, scheme):
@@ -182,6 +185,24 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
                 creature["mapping"] = {"precision": "unavailable"}
         state["creatures_state"] = creatures_state
         return state
+
+    instance = uuid4().hex
+
+    def revision(paths):
+        digest = sha256()
+        for path in sorted(paths):
+            stat = path.stat()
+            digest.update(f"{path.name}:{stat.st_mtime_ns}:{stat.st_size}".encode())
+        return digest.hexdigest()[:16]
+
+    @app.get("/api/versions")
+    def versions():
+        web = ROOT / "web"
+        return JSONResponse({"instance": instance, "watch": settings.watch_ui,
+                             "script": revision([web / "index.html", *(web / "src").rglob("*.js")]),
+                             "style": revision((web / "styles").rglob("*.css")),
+                             "planner": getattr(route_planner, "revision", instance)},
+                            headers={"Cache-Control": "no-store"})
 
     @app.get("/api/health")
     async def health():
@@ -489,7 +510,7 @@ def main():
             if game:
                 command.extend(["--game", str(game)])
             simulator = subprocess.Popen(command, cwd=ROOT)
-        app = create_app(provider, Settings(udp_port=udp_port, token=token, prewarm=True), route_planner=route_planner)
+        app = create_app(provider, Settings(udp_port=udp_port, token=token, prewarm=True, watch_ui=config.get("watch_ui") is True), route_planner=route_planner)
         server = uvicorn.Server(uvicorn.Config(app, host=bind, port=port, ws_max_size=4096,
                                 ws_max_queue=4, timeout_graceful_shutdown=2, proxy_headers=False, access_log=False))
         if args.managed:

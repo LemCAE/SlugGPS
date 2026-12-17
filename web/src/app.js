@@ -638,6 +638,43 @@ function preserveStoryPosition(state) {
   packet.players = [{id, region, is_local: true, room: mapping.room, mapping: {...mapping, precision: "held"}}];
 }
 
+let revisions, versionTimer, checking = false;
+async function checkVersions() {
+  if (checking || transport !== "connected") return;
+  checking = true;
+  try {
+    const next = await getJson("/api/versions", AbortSignal.timeout(5000));
+    if (revisions && (revisions.script !== next.script || revisions.instance !== next.instance)) {
+      save("mapViews", savedViews);
+      location.reload();
+      return;
+    }
+    if (revisions && revisions.style !== next.style) {
+      await Promise.all([...document.querySelectorAll('link[href^="/web/styles/"]')].map(old =>
+        new Promise((resolve, reject) => {
+          const replacement = old.cloneNode();
+          const path = new URL(old.href);
+          path.searchParams.set("rev", next.style);
+          replacement.href = path.href;
+          replacement.onload = () => { old.remove(); resolve(); };
+          replacement.onerror = () => { replacement.remove(); reject(new Error("CSS reload failed")); };
+          old.after(replacement);
+        })));
+    }
+    if (revisions && revisions.planner !== next.planner && destination) {
+      lastRouteKey = "";
+      refreshRoute();
+    }
+    revisions = next;
+  } catch (error) {
+    if (transport === "connected") console.warn("版本检测失败", error);
+  } finally {
+    checking = false;
+    clearTimeout(versionTimer);
+    if (transport === "connected") versionTimer = setTimeout(checkVersions, revisions?.watch ? 2000 : 30000);
+  }
+}
+
 function connect() {
   clearTimeout(reconnectTimer);
   if (websocket) {
@@ -653,6 +690,9 @@ function connect() {
   socket.onopen = () => {
     retryDelay = 400;
     transport = "connected";
+    lastRouteKey = "";
+    regionLists.clear();
+    checkVersions();
     updateStatus();
   };
   socket.onmessage = ({data}) => {

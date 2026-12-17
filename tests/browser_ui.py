@@ -215,6 +215,26 @@ def phone_tools(browser, origin):
     page.close()
 
 
+def refresh_versions(browser, origin):
+    page, errors = start(browser, origin, 1024, 768, touch=True)
+    page.evaluate("window.hotCheck = true")
+    # Simulate revision changes without touching working tree timestamps.
+    revision = {"style": "test1", "script": "initial", "watch": True, "instance": "first"}
+    page.route("**/api/versions", lambda route: route.fulfill(json=revision))
+    page.reload()
+    expect(page.locator("#map-message")).to_be_hidden()
+    page.evaluate("window.hotCheck = true")
+    page.wait_for_timeout(2200)
+    revision["style"] = "test2"
+    page.wait_for_selector('link[href*="rev=test2"]', state="attached", timeout=7000)
+    assert page.evaluate("window.hotCheck")
+    revision["script"] = "updated"
+    page.wait_for_function("!window.hotCheck", timeout=7000)
+    expect(page.locator("#connection")).to_have_attribute("data-state", "live")
+    assert not errors, errors
+    page.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--origin", default="http://127.0.0.1:18770")
@@ -228,6 +248,7 @@ def main():
         route_interactions(browser, args.origin)
         tablet_route(browser, args.origin, args.output)
         phone_tools(browser, args.origin)
+        refresh_versions(browser, args.origin)
         browser.close()
     print("Desktop, tablet and touch phone map-shell regression passed.")
 
