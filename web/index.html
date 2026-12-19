@@ -103,14 +103,11 @@
           <button id="zoom-out" aria-label="缩小">−</button>
           <button id="fit" title="返回区域总览" aria-label="返回区域总览"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6M4 4l6 6m4 4 6 6"/></svg></button>
         </div>
-        <details id="view-tools" class="control-stack map-layout-stack">
-          <summary>视图</summary>
-          <div class="view-options">
+        <div id="view-tools" class="control-stack map-layout-stack" role="group" aria-label="视图">
             <button id="theme" title="切换浅色或深色主题" aria-label="切换主题">◐</button>
             <button id="toggle-sidebar" title="折叠或显示侧栏" aria-label="折叠侧栏" aria-controls="sidebar" aria-expanded="true">◧</button>
             <button id="immersive" title="切换纯地图模式" aria-label="切换纯地图模式" aria-pressed="false">⌗</button>
-          </div>
-        </details>
+        </div>
       </div>
       <button id="route-edge" class="route-edge" type="button" hidden><span aria-hidden="true">➜</span><span></span></button>
       <div class="guide" id="guide" hidden>
@@ -175,8 +172,21 @@
                 <label><input id="show-geometry" type="checkbox" checked> 内部地形</label>
                 <label><input id="show-connections" type="checkbox" checked> 房间连接线</label>
                 <label><input id="show-room-traces" type="checkbox"> 房间内管道路迹（虚线）</label>
-                <label><input id="show-creatures" type="checkbox" checked> 静态生物生成</label>
+                <label><input id="show-echoes" type="checkbox" checked> 回响位置</label>
               </div>
+              <fieldset class="settings-group">
+                <legend>静态生成与物品</legend>
+                <label class="layer-field">显示范围<select id="static-mode"><option value="custom">自定义</option><option value="food">只看食物</option><option value="blue">只看蓝果</option><option value="none">全部隐藏</option></select></label>
+                <div id="static-custom" class="layer-grid">
+                <label><input id="show-creatures" type="checkbox" checked> 巢穴生物生成</label>
+                <label><input id="show-food" type="checkbox" checked> 食物与植物</label>
+                <label><input id="show-items" type="checkbox"> 其他可用物品</label>
+                <label><input id="show-pearl" type="checkbox"> 珍珠</label>
+                <label><input id="show-unlock" type="checkbox"> 解锁物</label>
+                <label><input id="show-other" type="checkbox"> 机关与布置</label>
+                </div>
+              <label class="layer-field">静态类别<select id="static-group"><option value="linked">跟随实时类别</option><option value="all">全部</option><option value="lizard">蜥蜴</option><option value="insect">虫类与蛛类</option><option value="flying">飞行生物</option><option value="aquatic">水生生物</option><option value="scavenger">拾荒者</option><option value="other">其他</option></select></label>
+              </fieldset>
               <fieldset class="settings-group">
                 <legend>实时生物雷达</legend>
                 <div class="layer-grid">
@@ -191,16 +201,8 @@
                 </div>
                 <p id="live-creatures-note">默认关闭；与静态巢穴生成独立显示。</p>
               </fieldset>
-              <label class="layer-field">生物类别<select id="creature-group"><option value="all">全部</option><option value="lizard">蜥蜴</option><option value="insect">虫类与蛛类</option><option value="flying">飞行生物</option><option value="aquatic">水生生物</option><option value="scavenger">拾荒者</option><option value="other">其他</option></select></label>
-              <div class="layer-grid layer-items">
-                <label><input id="show-food" type="checkbox" checked> 食物与植物</label>
-                <label><input id="show-items" type="checkbox"> 其他可用物品</label>
-                <label><input id="show-pearl" type="checkbox"> 珍珠</label>
-                <label><input id="show-unlock" type="checkbox"> 解锁物</label>
-                <label><input id="show-other" type="checkbox"> 机关与布置</label>
-                <label><input id="show-hide-reveals" type="checkbox"> 隐藏收集物剧透</label>
-              </div>
-              <p>生物图层显示剧情的静态生成配置。</p>
+              <label class="layer-field">实时类别<select id="creature-group"><option value="all">全部</option><option value="lizard">蜥蜴</option><option value="insect">虫类与蛛类</option><option value="flying">飞行生物</option><option value="aquatic">水生生物</option><option value="scavenger">拾荒者</option><option value="other">其他</option></select></label>
+                <label><input id="show-hide-reveals" type="checkbox"> 隐藏回响与收集物剧透</label>
               <details class="map-diagnostics"><summary>连接诊断</summary><p id="frame">等待遥测数据</p><p>Rain World © Videocult · Leaflet</p></details>
               <details id="spawn-unplaced" hidden>
                 <summary>无地图坐标的生成配置</summary>

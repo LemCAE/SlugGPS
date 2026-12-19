@@ -179,11 +179,9 @@ async (page) => {
 
   const bounds = await page.locator("#map").boundingBox();
   await page.locator("#open-live").click();
-  await page.locator("#view-tools > summary").click();
   await page.locator("#toggle-sidebar").click();
   await page.locator("#sidebar").waitFor({state:"hidden"});
   assert((await page.locator("#map").boundingBox()).width === bounds.width, "Drawer resized the map");
-  await page.locator("#view-tools > summary").click();
   await page.locator("#immersive").click();
   await page.locator(".topbar").waitFor({state:"hidden"});
   await page.keyboard.press("Escape");

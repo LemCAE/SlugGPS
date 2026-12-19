@@ -20,6 +20,9 @@ namespace SlugGPS
         private readonly string game, stamp;
         private volatile string status = "未启动", url = "", bits = "", clients = "";
         private volatile bool stop, restart, detach;
+        private bool activeLan;
+        private int activePort;
+        private string activeAddress;
         private Thread worker;
         private OpLabel state, link;
         private OpImage qr;
@@ -34,7 +37,9 @@ namespace SlugGPS
             lan = config.Bind("allowLan", false);
             close = config.Bind("stopOnExit", true);
             recover = config.Bind("recover", true);
-            port = config.Bind("httpPort", 8765);
+            // OpUpdown computes Abs(min) during initialization. Int32.MinValue overflows.
+            port = config.Bind("httpPort", 8765,
+                new ConfigurableInfo("HTTP 端口", new ConfigAcceptableRange<int>(1, 65535)));
             address = config.Bind("address", "auto");
         }
 
@@ -54,7 +59,7 @@ namespace SlugGPS
             Toggle(360, recover, "运行中异常退出时重试一次");
             tab.AddItems(new OpLabel(30, 310, "HTTP 端口"), new OpUpdown(port, new Vector2(160, 305), 130),
                 new OpLabel(30, 265, "本机 IPv4"), new OpTextBox(address, new Vector2(160, 260), 180),
-                new OpLabel(30, 225, "auto 自动选址。修改后先保存设置，再重启服务。"),
+                new OpLabel(30, 225, "auto 自动选址。应用网络设置后，运行中的服务会自动重启。"),
                 state = new OpLabel(30, 180, status), link = new OpLabel(30, 145, url),
                 qr = new OpImage(new Vector2(380, 330), new Texture2D(1, 1)));
             shown = null;
@@ -74,13 +79,13 @@ namespace SlugGPS
         public override void Update()
         {
             base.Update();
-            if (restart && worker?.IsAlive == false) Start();
+
             if (state == null) return;
             string message = status + clients;
             state.text = message.Length > 58 ? message.Substring(0, 55) + "..." : message;
             state.description = message;
             link.text = url;
-            var data = bits;
+            var data = activeLan ? bits : "";
             if (shown == data) return;
             shown = data;
             if (data.Length == 0) { qr.Hide(); return; }
@@ -92,6 +97,23 @@ namespace SlugGPS
                     texture.SetPixel(x, n * 5 - 1 - y, data[y / 5 * n + x / 5] == '1' ? Color.black : Color.white);
             texture.Apply();
             qr.ChangeImage(texture);
+        }
+
+        // Keep polling after Remix closes. The worker may take several frames to stop.
+        public void ServiceTick()
+        {
+            if (worker?.IsAlive != true)
+            {
+                if (restart) { restart = false; Start(); }
+                return;
+            }
+            if (!stop && (activeLan != lan.Value || activePort != port.Value ||
+                (lan.Value && activeAddress != address.Value.Trim())))
+            {
+                status = "网络设置已改变，正在重启";
+                url = bits = clients = "";
+                RequestStop(true);
+            }
         }
 
         public void StartIfEnabled() { if (auto.Value) Start(); }
@@ -119,6 +141,9 @@ namespace SlugGPS
             if (http < 1 || http > 65535) { status = "端口范围 1–65535"; return; }
             string args = $"-m server.app.main --managed --port {http} --udp-port {udp} --game \"{game}\"" +
                 (lan.Value ? " --lan " + ip : "");
+            activeLan = lan.Value;
+            activePort = http;
+            activeAddress = ip;
             bool retry = recover.Value;
             stop = restart = detach = false;
             worker = new Thread(() => Run(args, retry)) { IsBackground = true };
@@ -145,7 +170,7 @@ namespace SlugGPS
                         process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) error = e.Data; };
                         process.OutputDataReceived += (_, e) => {
                             var line = e.Data ?? "";
-                            if (line.StartsWith("READY http://")) { url = line.Substring(6); ready = true; status = "运行中"; }
+                            if (line.StartsWith("READY http://")) { url = line.Substring(6); ready = true; status = activeLan ? "局域网访问已开启" : "仅本机访问"; }
                             if (line.StartsWith("EXTERNAL http://")) { url = line.Substring(9); external = true; status = "已有独立服务，手动管理"; }
                             if (line.StartsWith("QR ")) bits = line.Substring(3);
                             if (line.StartsWith("CLIENTS ")) clients = "   连接数 " + line.Substring(8);

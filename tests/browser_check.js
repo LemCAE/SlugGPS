@@ -124,7 +124,6 @@ async (page) => {
     await tablet.locator("#spoilers").uncheck();
     await tablet.locator("#layer-panel > summary").click();
     await images(tablet);
-    await tablet.locator("#view-tools > summary").click();
     await tablet.locator("#theme").click();
     assert(await tablet.locator("html").getAttribute("data-theme") === "light", "Light palette switch");
     await tablet.locator("#theme").click();

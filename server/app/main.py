@@ -45,6 +45,7 @@ class Settings:
     disconnect: float = 6.0
     prewarm: bool = False
     watch_ui: bool = False
+    advertise: tuple[str, int] | None = None
 
 
 def same_origin(headers, scheme):
@@ -123,6 +124,10 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         )
         app.state.udp_port = transport.get_extra_info("sockname")[1]
         LOG.info("SlugGPS UDP listening on 127.0.0.1:%s", app.state.udp_port)
+        registration = None
+        if settings.advertise and sys.platform == "win32":
+            from .lan_discovery import advertise
+            registration = advertise(*settings.advertise)
         watchers = [asyncio.create_task(monitor())]
         if worker:
             watchers.append(asyncio.create_task(worker.watch(ROOT / "runtime/route-reload.json")))
@@ -132,6 +137,8 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
             yield
         finally:
             transport.close()
+            if registration:
+                await asyncio.to_thread(registration.close)
             for watcher in watchers:
                 watcher.cancel()
             await asyncio.gather(*watchers, return_exceptions=True)
@@ -273,7 +280,8 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
 
     @app.get("/api/maps/{map_id}/regions/{code}")
     def region(map_id: str, code: str):
-        return get_region(map_id, code)
+        data = get_region(map_id, code)
+        return {**data, "echoes": details.echoes(map_id, code.upper())}
 
     @app.get("/api/maps/{map_id}/regions/{code}/details")
     def room_details(map_id: str, code: str, rooms: str, view: str = "detail"):
@@ -520,7 +528,10 @@ def main():
             if game:
                 command.extend(["--game", str(game)])
             simulator = subprocess.Popen(command, cwd=ROOT)
-        app = create_app(provider, Settings(udp_port=udp_port, token=token, prewarm=True, watch_ui=config.get("watch_ui") is True), route_planner=route_planner)
+        settings = Settings(udp_port=udp_port, token=token, prewarm=True,
+                            watch_ui=config.get("watch_ui") is True,
+                            advertise=(bind, port) if args.lan and config.get("discovery", True) else None)
+        app = create_app(provider, settings, route_planner=route_planner)
         server = uvicorn.Server(uvicorn.Config(app, host=bind, port=port, ws_max_size=4096,
                                 ws_max_queue=4, timeout_graceful_shutdown=2, proxy_headers=False, access_log=False))
         if args.managed:

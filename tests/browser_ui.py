@@ -63,11 +63,10 @@ def viewports(browser, origin, output):
         expect(page.locator("#open-navigate")).to_be_focused()
         expect(page.locator("#sidebar")).to_be_hidden()
         if name == "tablet":
-            page.locator("#view-tools > summary").tap()
             page.locator("#immersive").tap()
             expect(page.locator(".topbar")).to_be_hidden()
             page.keyboard.press("Escape")
-            expect(page.locator("#view-tools > summary")).to_be_focused()
+            expect(page.locator("#immersive")).to_be_focused()
             page.locator("#layer-panel > summary").tap()
             page.locator("#dock-live").check()
             page.keyboard.press("Escape")
@@ -235,6 +234,42 @@ def refresh_versions(browser, origin):
     page.close()
 
 
+def map_filters(browser, origin):
+    page, errors = start(browser, origin, 1280, 800, name="initial")
+    page.locator("#open-browse").click()
+    page.locator("#search").fill("SU_A12")
+    page.locator("#results button").filter(has_text="SU_A12").first.click()
+    page.keyboard.press("Escape")
+    page.locator("#layer-panel > summary").click()
+    page.locator("#detail-level").select_option("detail")
+    page.locator("#live-creatures").check()
+    page.locator("#static-mode").select_option("blue")
+    fruit = page.locator('.symbol-food[title^="蓝果"]')
+    expect(fruit.first).to_be_attached(timeout=10000)
+    expect(page.locator(".symbol-spawn, .symbol-den")).to_have_count(0)
+    expect(page.locator("#live-creatures")).to_be_checked()
+    page.locator("#static-mode").select_option("none")
+    expect(fruit).to_have_count(0)
+    page.keyboard.press("Escape")
+    page.locator("#open-browse").click()
+    page.locator("#region").select_option("CC")
+    page.keyboard.press("Escape")
+    page.locator("#fit").click()
+    echo = page.locator(".symbol-echo .symbol-face")
+    expect(echo).to_be_visible(timeout=10000)
+    page.wait_for_timeout(500)
+    before = echo.bounding_box()["width"]
+    for _ in range(3):
+        page.locator("#zoom-in").click()
+        page.wait_for_timeout(350)
+    assert echo.bounding_box()["width"] > before
+    page.locator("#layer-panel > summary").click()
+    page.locator("#show-hide-reveals").check()
+    expect(echo).to_have_count(0)
+    assert not errors, errors
+    page.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--origin", default="http://127.0.0.1:18770")
@@ -244,6 +279,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
+        map_filters(browser, args.origin)
         viewports(browser, args.origin, args.output)
         route_interactions(browser, args.origin)
         tablet_route(browser, args.origin, args.output)

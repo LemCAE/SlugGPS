@@ -12,6 +12,7 @@ from PIL import Image
 import math
 import re
 
+from .campaigns import region_groups
 from .maps import LEGACY_CAMPAIGNS, campaign_lines, parse_world, position, read, room_path
 from .room_geometry import CARDINAL, load_room, movement_reach, navigation_topology
 
@@ -415,6 +416,38 @@ class InstalledDetails:
                     return {"room": name, "region": other, "point": chart_tile(region["rooms"][name], endpoint),
                             "tile": endpoint, "next_room": remote_fields[index]}, "gate_crossing"
         return None, "sealed" if target == "DISCONNECTED" else "exit"
+
+    @lru_cache(maxsize=32)
+    def echoes(self, map_id, code):
+        region = self.maps.region(map_id, code)
+        story, optional = region_groups(map_id)
+        if region["source"] != "installed_game" or (code not in story and code not in optional):
+            return {}
+        campaign = map_id.split("-")[-1]
+        result = {}
+        # Candidate IDs from the 1.11.8 base and Downpour GhostSpot records.
+        # Read only the selected campaign's placements, never infer a location from the ID.
+        candidates = ("CC_C12", "CL_D05", "LC_HIGHESTPOINT", "LF_B01", "MS_COMMS",
+                      "SB_A10", "SH_A08", "SI_B11", "SL_WALL06", "UG_C02", "UW_A14")
+        for name in candidates:
+            if name not in region["rooms"]:
+                continue
+            settings = self.room_path(map_id, name, (f"_settings-{campaign}", "_settings"))
+            if not settings:
+                continue
+            path = self.room_path(map_id, name, ("",))
+            room = region["rooms"][name]
+            if not path:
+                continue
+            with path.open(encoding="utf-8-sig", errors="replace") as stream:
+                stream.readline()
+                dimensions = stream.readline().strip().split("|", 1)[0]
+            if dimensions != f'{room["width"]}*{room["height"]}':
+                continue
+            for item in read_objects(settings, room, (), self.symbols(), campaign):
+                if item["kind"] == "GhostSpot":
+                    result[name] = item
+        return result
 
     @lru_cache(maxsize=128)
     def room_detail(self, map_id, code, name):

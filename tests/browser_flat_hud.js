@@ -125,7 +125,6 @@ async (page) => {
   await page.locator("#hud-browse #campaign").waitFor();
   await page.locator('#hud-browse [data-dock="browse"]').click();
   assert(await page.locator("#sidebar #panel-browse").count() === 1, "Browse panel did not restore");
-  await page.locator("#view-tools > summary").click();
   await page.locator("#toggle-sidebar").click();
   assert(!await page.locator("#hud-navigate").isVisible(), "Closing the sidebar enabled the navigation HUD");
   await settings(true);
@@ -138,7 +137,6 @@ async (page) => {
   await page.screenshot({path: evidence + "/flat-map-hud.png", animations: "disabled"});
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.sidebar === "hidden" && document.querySelector("#layer").value === "flat");
-  await page.locator("#view-tools > summary").click();
   await page.locator("#toggle-sidebar").click();
   passed.push("Individual and global HUD collapse, same live data, preferences restored");
 
