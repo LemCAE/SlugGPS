@@ -61,7 +61,7 @@ const checkboxes = {poi: true, trail: true, spoilers: false, "show-geometry": tr
   "show-sealed": preference("show-exits", true), "show-gate-crossings": preference("show-exits", true),
   "show-rifts": preference("show-exits", true), "show-dead": preference("show-pipes", true),
   "show-transports": preference("show-pipes", true), "show-npc": preference("show-pipes", true),
-  "show-food": true, "show-pearl": false, "show-unlock": false, "show-items": false, "show-other": false,
+  "show-echoes": true, "show-food": true, "show-pearl": false, "show-unlock": false, "show-items": false, "show-other": false,
   "show-hide-reveals": false};
 for (const [id, initial] of Object.entries(checkboxes)) {
   $(id).checked = preference(id, initial);
@@ -76,11 +76,12 @@ $("layer").value = preference("layer", "all");
 if (!$("layer").value) $("layer").value = "all";
 $("follow").setAttribute("aria-pressed", String(follow));
 document.documentElement.dataset.theme = preference("theme", "dark");
-for (const [id, initial] of Object.entries({"detail-level": "auto", "room-follow": "fit", "creature-group": "all"})) {
+for (const [id, initial] of Object.entries({"detail-level": "auto", "room-follow": "fit", "creature-group": "all", "static-mode": "custom", "static-group": "linked"})) {
   $(id).value = preference(id, initial);
   if (!$(id).value) $(id).value = initial;
   $(id).addEventListener("change", () => {
     save(id, $(id).value);
+    if (id === "static-mode") updateStaticControls();
     if (id === "room-follow" && follow) {
       if ($(id).value === "pan") chart.followFitRoom = null;
       followedRoom = null;
@@ -124,6 +125,13 @@ async function fetchLocal(path, signal) {
   }
   return response;
 }
+
+function updateStaticControls() {
+  const custom = $("static-mode").value === "custom";
+  $("static-custom").hidden = !custom;
+  $("static-group").parentElement.hidden = !custom;
+}
+updateStaticControls();
 
 async function getJson(path, signal) {
   const start = performance.now();
@@ -478,7 +486,7 @@ function draw(force = false) {
   if (force || drawn !== details) {
     updatePaletteControl(data);
     chart.paint($("layer").value, $("poi").checked, visibleRooms, $("show-connections").checked, symbols.room_tags,
-      {geometry: $("show-geometry").checked, rifts: $("show-rifts").checked, riftSymbol: symbols.symbols?.WatcherRift});
+      {geometry: $("show-geometry").checked, echoes: $("show-echoes").checked && !$("show-hide-reveals").checked, rifts: $("show-rifts").checked, riftSymbol: symbols.symbols?.WatcherRift});
     drawn = details;
     detailLayer.schedule();
   }
@@ -1095,7 +1103,6 @@ for (const {id, hud, setting, button} of hudPanels) {
 }
 $("layer-panel").addEventListener("toggle", () => {
   if ($("layer-panel").open) {
-    $("view-tools").open = false;
     hudPanels.forEach(({hud}) => { hud.open = false; });
     if (!sidebarCollapsed) closeSidebar(false);
   }
@@ -1115,7 +1122,6 @@ for (const [id, trigger] of panelButtons) {
   trigger.addEventListener("click", () => {
     const hud = $("hud-" + id);
     $("layer-panel").open = false;
-    $("view-tools").open = false;
     if (!hud.hidden) {
       const open = !hud.open;
       hud.open = open;
@@ -1152,18 +1158,12 @@ drawerHead.addEventListener("pointerup", event => {
   }
 });
 drawerHead.addEventListener("lostpointercapture", () => { swipeStart = null; });
-$("view-tools").addEventListener("toggle", () => {
-  if (!$("view-tools").open) return;
-  $("layer-panel").open = false;
-  hudPanels.forEach(({hud}) => { hud.open = false; });
-});
 renderSidebar();
 $("toggle-sidebar").addEventListener("click", () => {
-  panelTrigger = $("view-tools").querySelector("summary");
+  panelTrigger = $("toggle-sidebar");
   activePanel = "all";
   sidebarCollapsed = !sidebarCollapsed;
   save("sidebarCollapsed", sidebarCollapsed);
-  $("view-tools").open = false;
   renderSidebar();
   if (!sidebarCollapsed) $("close-sidebar").focus();
   else panelTrigger.focus();
@@ -1172,7 +1172,6 @@ function immersive(enabled) {
   document.body.dataset.immersive = String(enabled);
   $("immersive").setAttribute("aria-pressed", String(enabled));
   $("immersive").setAttribute("aria-label", enabled ? "退出纯地图模式" : "进入纯地图模式");
-  $("view-tools").open = enabled;
   if (enabled) {
     $("layer-panel").open = false;
     hudPanels.forEach(({hud}) => { hud.open = false; });
@@ -1182,7 +1181,7 @@ function immersive(enabled) {
 $("immersive").addEventListener("click", () => {
   const enabled = document.body.dataset.immersive !== "true";
   immersive(enabled);
-  if (!enabled) $("view-tools").querySelector("summary").focus();
+  if (!enabled) $("immersive").focus();
 });
 document.addEventListener("keydown", event => {
   if ($("token-dialog").open || event.isComposing) return;
@@ -1196,10 +1195,10 @@ document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
   if (document.body.dataset.immersive === "true") {
     immersive(false);
-    $("view-tools").querySelector("summary").focus();
+    $("immersive").focus();
     return;
   }
-  const open = [$("layer-panel"), $("view-tools"), ...hudPanels.map(({hud}) => hud)].find(panel => panel.open);
+  const open = [$("layer-panel"), ...hudPanels.map(({hud}) => hud)].find(panel => panel.open);
   if (open) {
     open.open = false;
     open.firstElementChild.focus();

@@ -35,7 +35,7 @@ def main():
                 if ".." not in file.parts and file.suffix != ".pyc" and file.name != "direct_url.json":
                     bundle.write(dep.locate_file(file), ".venv/Lib/site-packages/" + file.as_posix())
         for pattern in ("server/*.py", "server/app/*.py", "navigation_builder/*.py", "tools/discovery.py",
-                        "tools/simulator.py", "web/index.html", "web/src/*.js", "web/styles/*.css",
+                        "tools/simulator.py", "tools/import_map_symbols.py", "web/index.html", "web/src/*.js", "web/styles/*.css",
                         "web/vendor/leaflet/**/*", "scripts/common.ps1", "scripts/install_mod.ps1",
                         "scripts/uninstall_mod.ps1", "runtime/dist/sluggps/plugins/SlugGPS.dll",
                         "runtime/dist/sluggps/modinfo.json"):
@@ -51,7 +51,7 @@ def main():
             "在 Remix 启用 SlugGPS，保存自动启动和局域网设置后重启游戏。无需另外安装 Python。"
             "不要删除解压目录。升级前关闭服务和游戏，解压新版后运行新版 install.cmd。"
             "换目录时自行迁移 runtime/config.json。卸载时关闭游戏并运行 uninstall.cmd。"
-            "游戏地图由本机读取，离线图标及社区预览缓存未打包。").encode("utf-8-sig"))
+            "游戏地图由本机读取，首次安装联网准备图标，社区预览缓存未打包。").encode("utf-8-sig"))
     print(target, target.stat().st_size)
 
 

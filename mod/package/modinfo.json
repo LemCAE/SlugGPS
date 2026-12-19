@@ -1,7 +1,7 @@
 {
   "id": "slug.gps",
   "name": "SlugGPS Telemetry",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "authors": "SlugGPS",
   "description": "Loopback telemetry and optional local or LAN map service management in Remix."
 }

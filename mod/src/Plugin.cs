@@ -6,7 +6,7 @@ using BepInEx;
 
 namespace SlugGPS
 {
-    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.3.0")]
+    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.3.2")]
     public sealed class Plugin : BaseUnityPlugin
     {
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -137,6 +137,7 @@ namespace SlugGPS
                 {
                     nextProbe = now + 1;
                     meadow.Probe();
+                    service?.ServiceTick();
                 }
                 var error = sender.TakeError();
                 if (error != null) Warn(error);

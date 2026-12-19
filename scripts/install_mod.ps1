@@ -51,4 +51,8 @@ catch {
     throw
 }
 Write-Host "Installed: $target"
+if (!(Test-Path -LiteralPath 'runtime/map-symbols/manifest.json')) {
+    & (Get-SlugPython) -m tools.import_map_symbols
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Icons unavailable. Retry install when online.' }
+}
 Write-Host 'Open Remix, enable SlugGPS Telemetry, and apply. Existing Remix settings were preserved.'

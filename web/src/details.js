@@ -38,6 +38,11 @@ function localStyleOptions() {
   const ids = ["geometry", "room-traces", ...Object.values(NODE_TOGGLES), "creatures", "tags", "food",
     "pearl", "unlock", "items", "other", "hide-reveals"];
   const settings = Object.fromEntries(ids.map(id => [id, document.getElementById("show-" + id).checked]));
+  settings.mode = document.getElementById("static-mode").value;
+  if (settings.mode !== "custom") {
+    settings.creatures = settings.dens = false;
+    settings.food = settings.mode !== "none";
+  }
   settings.poi = document.getElementById("poi").checked;
   return settings;
 }
@@ -187,7 +192,8 @@ export class DetailLayer {
       return;
     }
     const settings = localStyleOptions();
-    const group = document.getElementById("creature-group").value;
+    const selected = document.getElementById("static-group").value;
+    const group = selected === "linked" ? document.getElementById("creature-group").value : selected;
     const rooms = this.visibleRooms(data, level).sort((a, b) => a.id.localeCompare(b.id));
     const prefix = `${data.map_id}/${data.id}/${level}/`;
     const hideUnvisited = document.getElementById("spoilers").checked;
@@ -267,6 +273,7 @@ export class DetailLayer {
   renderNodes(room, detail, region, detailed, settings, shelterEntrances) {
     const traces = new Set();
     for (const node of detail.markers) {
+      if (settings.mode !== "custom" && ["hive", "wormgrass", "garbagehole"].includes(node.kind)) continue;
       const exit = ["exit", "gate_crossing", "sealed"].includes(node.kind);
       if (!detailed && !exit) continue;
       if (detailed && settings["room-traces"] && node.path?.length >= 2) {
@@ -315,6 +322,9 @@ export class DetailLayer {
 
   renderObjects(room, detail, settings, detailed) {
     for (const item of detail.objects) {
+      if (item.kind === "GhostSpot") continue;
+      if (settings.mode !== "custom" && item.group !== "food") continue;
+      if (settings.mode === "blue" && item.kind !== "DangleFruit") continue;
       const poi = ["toll", "merchant"].includes(item.group);
       const revealing = ["pearl", "unlock"].includes(item.group);
       if ((revealing && settings["hide-reveals"]) || (poi ? !settings.tags : !detailed || !settings[item.group])) continue;

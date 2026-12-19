@@ -169,7 +169,6 @@ async (page) => {
   await page.unroute(terrainRequests, legacyTerrain);
 
   await page.locator("#open-live").click();
-  await page.locator("#view-tools > summary").click();
   await page.locator("#toggle-sidebar").click();
   await page.locator("#sidebar").waitFor({state:"hidden"});
   assert(!await page.locator("#map-hud").isVisible(), "Closing the sidebar enabled HUD panels");

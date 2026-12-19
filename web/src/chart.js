@@ -47,6 +47,12 @@ export class Chart {
       crs: L.CRS.Simple, minZoom: -5, maxZoom: 6, zoomSnap: 0.25, zoomDelta: 0.5,
       zoomControl: false, attributionControl: false, preferCanvas: true
     }).setView([0, 0], 0);
+    const scaleIcons = () => {
+      const factor = Math.max(.32, Math.min(1.22, 2 ** ((this.map.getZoom() - 2) * .38)));
+      this.map.getContainer().style.setProperty("--marker-scale", factor);
+    };
+    scaleIcons();
+    this.map.on("zoom", scaleIcons);
     this.map.on("dragstart boxzoomstart", () => {
       clearTimeout(this.clickTimer);
       onDrag();
@@ -253,6 +259,20 @@ export class Chart {
         clearTimeout(this.clickTimer);
         this.onFocus(room.id);
       }).addTo(this.rooms);
+      const echo = preview.echoes && this.data.echoes?.[room.id];
+      if (echo) {
+        const title = "回响 · " + room.id;
+        const marker = L.marker(this.point(room.id, echo.point), {title, alt: title,
+          icon: mapIcon(echo.sprite, "回响", "symbol-echo"), zIndexOffset: 410});
+        const popup = document.createElement("section");
+        popup.className = "detail-popup";
+        popup.textContent = title + " · 静态位置，是否出现取决于剧情和业力等条件。";
+        const go = document.createElement("button");
+        go.textContent = "导航至该房间";
+        go.onclick = () => { marker.closePopup(); this.onRoom(room.id); };
+        popup.append(go);
+        marker.bindPopup(popup).addTo(this.poi);
+      }
       if (showPoi && room.poi !== "shelter") {
         for (const edge of connections[room.id]) {
           if (rooms[edge.target]?.poi !== "shelter" || !edge.exit || (visibleRooms && !visibleRooms.has(edge.target))) continue;
