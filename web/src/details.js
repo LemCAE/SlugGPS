@@ -168,6 +168,7 @@ export class DetailLayer {
     const area = this.map.getBounds().pad(.06);
     const center = this.map.getCenter();
     const rooms = Object.values(data.rooms).filter(room => this.chart.painted?.has(room.id)
+      && Number.isFinite(room.x) && Number.isFinite(room.y) && room.width > 0 && room.height > 0
       && area.intersects(L.latLngBounds(roomBounds(room))));
     const distance = (room) => Math.hypot(center.lat - room.y - room.height / 2, center.lng - room.x - room.width / 2);
     rooms.sort((a, b) => distance(a) - distance(b));

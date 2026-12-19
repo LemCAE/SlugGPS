@@ -34,7 +34,8 @@ def main():
             for file in dep.files:
                 if ".." not in file.parts and file.suffix != ".pyc" and file.name != "direct_url.json":
                     bundle.write(dep.locate_file(file), ".venv/Lib/site-packages/" + file.as_posix())
-        for pattern in ("server/*.py", "server/app/*.py", "navigation_builder/*.py", "tools/discovery.py",
+        for pattern in ("server/*.py", "server/app/*.py", "server/app/flat_guides_data.json",
+                        "navigation_builder/*.py", "tools/discovery.py",
                         "tools/simulator.py", "tools/import_map_symbols.py", "web/index.html", "web/src/*.js", "web/styles/*.css",
                         "web/vendor/leaflet/**/*", "scripts/common.ps1", "scripts/install_mod.ps1",
                         "scripts/uninstall_mod.ps1", "runtime/dist/sluggps/plugins/SlugGPS.dll",

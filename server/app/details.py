@@ -13,7 +13,7 @@ import math
 import re
 
 from .campaigns import region_groups
-from .maps import LEGACY_CAMPAIGNS, campaign_lines, parse_world, position, read, room_path
+from .maps import GATE_ROOM, LEGACY_CAMPAIGNS, campaign_lines, has_room_bounds, parse_world, position, read, room_path
 from .room_geometry import CARDINAL, load_room, movement_reach, navigation_topology
 
 SAFE_SYMBOL = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -258,7 +258,7 @@ class InstalledDetails:
     def navigation_room(self, map_id, code, name):
         region = self.maps.region(map_id, code)
         room = region["rooms"].get(name) if region and region["source"] == "installed_game" else None
-        path = self.room_path(map_id, name, ("",)) if room else None
+        path = self.room_path(map_id, name, ("",)) if has_room_bounds(room) else None
         if not path:
             return None
         try:
@@ -334,6 +334,8 @@ class InstalledDetails:
         # Geometry depends on actual room files, including mod overrides.
         inputs = []
         for name, room in region["rooms"].items():
+            if not has_room_bounds(room) or "flat" not in room:
+                continue
             path = self.room_path(map_id, name, ("",))
             stat = path.stat() if path else None
             inputs.append((name, room["flat"], room["width"], room["height"],
@@ -361,6 +363,8 @@ class InstalledDetails:
         walls, air = ("#233833", "#53706b") if palette == "dark-walls" else ("#53706b", "#233833")
         parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">']
         for room in region["rooms"].values():
+            if not has_room_bounds(room) or "flat" not in room:
+                continue
             y, x = room["flat"]
             w, h = room["width"], room["height"]
             parts.append(f'<g transform="translate({x} {height - y - h})">')
@@ -402,19 +406,33 @@ class InstalledDetails:
         fields = links.get(name, ([], None))[0]
         target = fields[index] if index < len(fields) else None
         if target in dataset["rooms"]:
-            reverse = next((edge["arrival"] for edge in dataset["connections"][name] if edge["target"] == target), None)
             paired_room = dataset["rooms"][target]
+            if not has_room_bounds(paired_room):
+                return {"room": target, "region": code, "point": None, "tile": None}, kind
+            candidates = [edge for edge in dataset["connections"][name] if edge["target"] == target]
+            matched = next((edge for edge in candidates if edge.get("exit_slot") == index), None)
+            if matched is None:
+                matched = next((edge for edge in candidates if edge.get("arrival") is not None), None)
+            reverse = matched["arrival"] if matched else None
             tile = (round(reverse[1] - paired_room["x"] - .5), round(reverse[0] - paired_room["y"] - .5)) if reverse else None
             return {"room": target, "region": code, "point": reverse, "tile": tile}, kind
-        gate = GATE.fullmatch(name)
-        if gate and code in gate.groups():
-            other = gate[2] if gate[1] == code else gate[1]
-            region = self.maps.region(map_id, other)
-            if region and region["source"] == "installed_game" and name in region["rooms"]:
-                remote_fields = self.world(map_id, other)[0].get(name, ([], None))[0]
-                if index < len(remote_fields) and remote_fields[index] in region["rooms"]:
-                    return {"room": name, "region": other, "point": chart_tile(region["rooms"][name], endpoint),
-                            "tile": endpoint, "next_room": remote_fields[index]}, "gate_crossing"
+        gate = GATE_ROOM.fullmatch(name)
+        if gate:
+            other = (self.maps.resolve_gate_partner(map_id, code, name)
+                     if hasattr(self.maps, "resolve_gate_partner") else None)
+            if other and other != code:
+                remote_world = self.world(map_id, other)[0]
+                remote_fields = remote_world.get(name, ([], None))[0]
+                if index < len(remote_fields) and remote_fields[index] in remote_world:
+                    region = self.maps.region(map_id, other)
+                    remote_room = region["rooms"].get(name) if region and region["source"] == "installed_game" else None
+                    if remote_room is not None and remote_fields[index] in region["rooms"]:
+                        if has_room_bounds(remote_room):
+                            remote_point, remote_tile = chart_tile(remote_room, endpoint), endpoint
+                        else:
+                            remote_point, remote_tile = None, None
+                        return {"room": name, "region": other, "point": remote_point,
+                                "tile": remote_tile, "next_room": remote_fields[index]}, "gate_crossing"
         return None, "sealed" if target == "DISCONNECTED" else "exit"
 
     @lru_cache(maxsize=32)
@@ -437,7 +455,7 @@ class InstalledDetails:
                 continue
             path = self.room_path(map_id, name, ("",))
             room = region["rooms"][name]
-            if not path:
+            if not path or not has_room_bounds(room):
                 continue
             with path.open(encoding="utf-8-sig", errors="replace") as stream:
                 stream.readline()
@@ -459,6 +477,8 @@ class InstalledDetails:
                     "spawns": [preview_den(den) for den in room.get("preview_spawns", [])]}
         links, world_tags, spawns = self.world(map_id, code)
         tags = world_tags.get(name, [])
+        if not has_room_bounds(room):
+            return {"available": False, "reason": "missing_atlas_rect", "tags": tags}
         path = self.room_path(map_id, name, ("",))
         if not path:
             return {"available": False, "reason": "missing_room_file", "tags": tags}

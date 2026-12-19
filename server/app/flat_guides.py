@@ -1,9 +1,11 @@
-"""Hand-tuned flat views following the Wiki region maps (Vanilla and Downpour).
+"""Flat views following the Wiki region maps, including DLC variants.
 
 Only display origins are changed. Each entry is (left, bottom, width, height)
 in tiles. The dimensions identify the room variant this layout was checked on.
 https://rainworld.miraheze.org/wiki/Regions/zh-hans
 """
+import json
+from pathlib import Path
 
 GUIDES = {
     ("SU", False): {
@@ -181,21 +183,57 @@ GUIDES = {
     },
 }
 
+CAMPAIGN_GUIDES = {}
 
-def apply_guide(code, map_id, rooms):
-    """Use the automatic layout for unrecognized room sets or dimensions."""
-    guide = GUIDES.get((code, map_id.startswith("downpour-")))
-    if code == "SU" and map_id == "downpour-saint":
-        guide = dict(guide)
-        guide["SU_B14SAINT"] = guide.pop("SU_B14")
-    if not guide or guide.keys() != rooms.keys():
-        return None
+
+def _load_extra_guides():
+    data_path = Path(__file__).with_name("flat_guides_data.json")
+    bundle = json.loads(data_path.read_text(encoding="utf-8"))
+    for key, entries in bundle.get("guides", {}).items():
+        code, variant = key.split(":", 1)
+        GUIDES.setdefault((code, variant == "downpour"), {r: tuple(v) for r, v in entries.items()})
+    for key, entries in bundle.get("campaign_guides", {}).items():
+        code, map_id = key.split(":", 1)
+        CAMPAIGN_GUIDES.setdefault((code, map_id), {r: tuple(v) for r, v in entries.items()})
+
+
+_load_extra_guides()
+
+
+def apply_guide_with_status(code, map_id, rooms):
+    """Apply a hand-tuned flat layout when room IDs and dimensions match exactly.
+
+    Returns (bounds, status, guide_id). Logical-only rooms should be excluded by
+    the caller so missing gate atlas rectangles never invalidate a region guide.
+    """
+    campaign_key = (code, map_id)
+    if campaign_key in CAMPAIGN_GUIDES:
+        guide = CAMPAIGN_GUIDES[campaign_key]
+        guide_id = f"{code}:{map_id}"
+    else:
+        downpour = map_id.startswith("downpour-")
+        guide = GUIDES.get((code, downpour))
+        guide_id = f"{code}:{'downpour' if downpour else 'base'}" if guide else None
+        if code == "SU" and map_id == "downpour-saint" and guide:
+            guide = dict(guide)
+            guide["SU_B14SAINT"] = guide.pop("SU_B14")
+            guide_id = "SU:downpour-saint"
+    if not guide:
+        return None, "auto_no_guide", None
+    if guide.keys() != rooms.keys():
+        return None, "auto_guide_room_mismatch", guide_id
     if any((rooms[name]["width"], rooms[name]["height"]) != (w, h)
            for name, (_, _, w, h) in guide.items()):
-        return None
+        return None, "auto_guide_size_mismatch", guide_id
     top = right = 0
     for name, (x, y, w, h) in guide.items():
         rooms[name]["flat"] = [y, x]
         top = max(top, y + h)
         right = max(right, x + w)
-    return [[0, 0], [top, right]]
+    return [[0, 0], [top, right]], "guide_matched", guide_id
+
+
+def apply_guide(code, map_id, rooms):
+    """Use the automatic layout for unrecognized room sets or dimensions."""
+    bounds, _, _ = apply_guide_with_status(code, map_id, rooms)
+    return bounds

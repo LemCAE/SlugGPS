@@ -1,5 +1,19 @@
 # 开发进度
 
+## Wiki 平铺版式复核
+
+- 对 66 套新增版式分别比较原版式、Wiki 匹配位置及按邻接关系调整后的候选。对重复命中的房间按相邻管口距离判别归属，用调整前的自动布局估算局部偏移，再按前端实际路径检查绕行、交叉和共线。更新 64 套，保留 WRFB、WSKC 和原有 SU、HI、DS 六套。独立包构建清单已加入版式 JSON，尚未重新打包。
+- 以本机 1.11.8 的 `runtime/evidence/map-revision/final/` 为基线，298 张中 250 张房间坐标有变化，连接数据逐图相同。23,797 条完整通路中直线 17,680 → 18,025，折点 11,990 → 10,634，交叉 2,076 → 1,329，共线重叠 114 → 20。158 张交叉减少，其余持平。房间重叠、越界、穿第三间房和端点错位均为零。WARF 仍有 32 处交叉。
+- 本地[版式对照](../runtime/evidence/map-revision/review/compare.html)含 66 套新旧示意图及 9 张 Edge 模拟截图。几何检查用 `export_regions.py` 和 `geometry_audit.mjs`，输出到同目录的 `review/`。地图相关 Python 32 项、Node 4 项通过。未实机过房。
+
+## 地图通路修复与 D0 版式样例
+
+- **A（可重复核对）**：新增 `runtime/evidence/map-revision/` 核对与几何检查工具（`audit.py`、`export_regions.py`、`geometry_audit.mjs`、`fetch_wiki_index.py`、`d0_fetch_and_match.py`、`d0_solve.py`），基线（`baseline`）与旧报告逐项一致：298 张区域图（含 5 张仅预览）、295 组门中 `198` 直连 / `82` 缺门房间 / `15` 不直连、103 条缺失门连线、世界文件遗漏 158 对门和 2 对 `WAUA_A11B`。
+- **B（门节点恢复与跨区寻路）**：在 [maps.py](server/app/maps.py) 恢复世界文件中有效但缺 `map_image_*.txt` 矩形的 122 个逻辑门节点（`geometry_status: "logical_only"`），保留邻房真实出口格并标记 `gate_target_region`，不影响既有平铺版式与房间级定位；`maps.py`、`details.py`、`main.py` 共用基于当前剧情 `story | optional` 区域的 `resolve_gate_partner`。修复后（`after-d0`）：**295/295 组跨区门（590/590 方向）一步直达**，缺失门连线 `103 → 0`，遗漏门对 `158 → 0`；原版及倾盆大雨 `HI_A19 ↔ GW_B01`、`SH_C11 ↔ SL_C11`、`UW_C07 ↔ SS_D08` 均在纯图和房内通行模式下连通，圣徒 `GATE_HI_SH`（HI↔CL）与 `GATE_GW_SH`（GW↔CL）由 54–77 步绕行恢复为 1 步直达。
+- **C（多管口与差异核对）**：`maps.py`、`details.py`、`flat-links.js`、`chart.js` 改按 `exit_slot` 与 `(source, exit, target, arrival)` 区分并行管口并仅在物理通道完全一致时倒序复用。`downpour-*/RM`（`RM_LCUPSIDE ↔ RM_CONSTRUCT`）与 `watcher/WRSA`（`WRSA_WEAVER02 ↔ WRSA_WEAVER03`）均保留 2 个独立出口（`parallel_pairs=11`）。已复核 `HI_C04`/`SU_B06` 原版底图宽度偏移、`WARG_G12`（本机 `x=38`）、`WTDA_Z11`（高度 35 vs 39）、27 条仅参考图连线（中转房隔开）、圣徒 `SL_A06 ↔ SL_C06SAINT` 及 `WAUA_A11B` 事件房，均保持原状或单列记录。
+- **D0–D5（全区域 Wiki 平铺版式）**：[flat_guides.py](server/app/flat_guides.py) 新增剧情级 `CAMPAIGN_GUIDES`、`apply_guide_with_status` 及 `flat_guides_data.json` 外部数据表；`flat.svg` 地址纳入平铺坐标哈希以刷新缓存。排查并修复两类匹配缺陷：① 灰阶区域（`SH`/`SS`）在旧 `ptp > 28` 掩码下丢失灰阶房间，改为 `alpha > 32 & max(RGB) > 28`；② 相同尺寸的庇护所/业力门（如 `CC_S01`/`S06`/`S07`、`GATE_UW_LC`/`UW_SS`/`DS_SB`/`SU_DS`/`LF_SU`）易跨区误匹配，在 `d0_solve.py` 加入基于邻接关系与全局 `auto` 偏移的图拓扑一致性剔除与多轮重锚，全部 67 套求解中 `gate`/`shelter` 最大边长降至 `<= 125` 格。共注册 **72 套** Wiki 专用版式（原 6 套 `SU/HI/DS` + D0 四套 `GW/MS` + D1–D5 六十二套，含守望者 26 区），**`guide_matched` 从 `42 → 294 / 298`**；余 4 张保持自动排布：`watcher/WMPA`、`watcher/WPGA`、`watcher/WVWB`（Wiki 区域汇总页无对应静态图）与 `watcher/WRSA`（Wiki 仅绘制 6/16 房，匹配率 37.5%）。`SU/HI/DS` 六套保持 `294/361` 直线无回落。
+- **E（验证与边界）**：全量 298 张几何审计（`runtime/evidence/map-revision/final/geometry.json`）：`0` 重叠、`0` 越界、`0` 穿第三间房、`0` 缺路径、`0` 反向不一致、`0` 端点错位；总直线 **`4,592 → 17,680 / 23,797`**（`19.3% → 74.3%`），折点 **`34,859 → 11,990`**（`-65.6%`），交叉 `2,987 → 2,076`、共线重叠 `167 → 114`，`flat_links` p50 `0.94 ms` / p95 `17.62 ms`。Python 全量测试 **122 项通过（16 项因缺离线快照/P7 库跳过）**，`node --test tests/flat_links.mjs` **4/4 通过**，`compare_upstream` 全项匹配。Edge 浏览器实渲染抽检 `SU`/`CC`/`GW`/`MS`/`SH`/`CL`/`WARF` 全部 0 报错通过，[对照索引](runtime/evidence/map-revision/index.html)已更新。**待验**：`browser_ui.py` 中 `tablet_route` 的 `#route-edge` 断言在无显式等待时偶发超时（单独复测正常可见）、`browser_check.js`/`browser_details.js`/`browser_creatures.js`/`browser_flat_hud.js` 独立脚本全量回放及游戏内实机过房。
+
 ## 白猫管口判图试验
 
 从 Phase 0 快照 `1844f0dd` 选取 60 间房，按普通重力、普通白猫、无初始道具独立读图。Luna 6、Terra 6.1、Sol 6.2 各判 354 个方向，合并难度后 190 个方向三者一致。图内格网与房内管道显示隔离的 52 个方向中，三组分别放行 52、12、8 个。仅 8 个方向另有封闭静态地形隔离证据。三组均未给出「有条件」。模型输出不接入正式导航。角色、特殊重力、辅助生物和动态能力仍需分条件验证。

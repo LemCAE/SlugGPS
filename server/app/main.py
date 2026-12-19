@@ -106,8 +106,9 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
                 region = await asyncio.to_thread(provider.region, map_id, code)
                 if not region or not region.get("flat"):
                     continue
-                neighbors = {part for room in region["rooms"] if room.startswith("GATE_")
-                             for part in room.split("_")[1:] if part != code and provider.files(map_id, part)}
+                neighbors = {partner for room in region["rooms"] if room.startswith("GATE_")
+                             if (partner := provider.resolve_gate_partner(map_id, code, room))
+                             and provider.files(map_id, partner)}
                 for target in [code, *sorted(neighbors)]:
                     await asyncio.sleep(1)
                     latest = sessions.active_received()

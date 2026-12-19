@@ -1,6 +1,8 @@
-import {flatLinks} from "./flat-links.js";
+import {flatLinks, linkKey} from "./flat-links.js";
 
 const mediaMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const hasRoomBounds = (room) => Boolean(room && room.geometry_status !== "logical_only"
+  && Number.isFinite(room.x) && Number.isFinite(room.y) && room.width > 0 && room.height > 0);
 const midpoint = (room) => [room.y + room.height / 2, room.x + room.width / 2];
 export const roomBounds = (room) => [[room.y, room.x], [room.y + room.height, room.x + room.width]];
 const ink = (variable) => getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
@@ -130,11 +132,12 @@ export class Chart {
     this.map.getContainer().dataset.mapLayout = layout;
     this.data = region;
     this.sheltersWithEntrances = new Set(Object.entries(region.connections).flatMap(([source, edges]) =>
-      region.rooms[source].poi === "shelter" ? [] : edges.filter(edge => edge.exit &&
+      region.rooms[source]?.poi === "shelter" ? [] : edges.filter(edge => edge.exit &&
         region.rooms[edge.target]?.poi === "shelter").map(edge => edge.target)));
     if (this.projected) {
-      const rooms = Object.fromEntries(Object.values(region.rooms).map(room =>
-        [room.id, {...room, y: room.flat[0], x: room.flat[1]}]));
+      const rooms = Object.fromEntries(Object.values(region.rooms)
+        .filter(room => hasRoomBounds(room) && Array.isArray(room.flat))
+        .map(room => [room.id, {...room, y: room.flat[0], x: room.flat[1]}]));
       this.data = {...region, rooms, bounds: region.flat.bounds, layers: [{id: "flat", image: region.flat.image}]};
       this.flatPaths = flatLinks(rooms, region.connections, (id, p) => this.point(id, p));
     }
@@ -150,7 +153,9 @@ export class Chart {
 
   point(id, point) {
     if (!this.projected || !point) return point;
-    const {x, y, flat} = this.region.rooms[id];
+    const room = this.region.rooms[id];
+    if (!room || !Array.isArray(room.flat) || !hasRoomBounds(room)) return null;
+    const {x, y, flat} = room;
     return [flat[0] + (point[0] - y), flat[1] + (point[1] - x)];
   }
 
@@ -158,7 +163,7 @@ export class Chart {
     const start = this.point(source, edge.exit);
     const end = this.point(edge.target, edge.arrival);
     if (!start || !end) return [start, end].filter(Boolean);
-    const path = this.flatPaths?.get(source + "/" + edge.target);
+    const path = this.flatPaths?.get(linkKey(source, edge.target, start, end));
     if (path && path[0][0] === start[0] && path[0][1] === start[1]
         && path.at(-1)[0] === end[0] && path.at(-1)[1] === end[1]) return path;
     return connectionCurve(start, end, edge.direction, edge.arrival_direction);
@@ -174,7 +179,7 @@ export class Chart {
     this.focusedRoom = null;
     this.endpoint.clearLayers();
     // The atlas margins vary. Fit the occupied area and reserve room for touch controls.
-    const rooms = Object.values(this.data.rooms);
+    const rooms = Object.values(this.data.rooms).filter(hasRoomBounds);
     const box = rooms.length ? L.latLngBounds(rooms.flatMap(roomBounds)) : this.data.bounds;
     const size = this.map.getSize();
     this.map.fitBounds(box, {paddingTopLeft: [24, 62], paddingBottomRight: [size.x < 580 ? 65 : 85, 92], animate: false});
@@ -182,7 +187,7 @@ export class Chart {
 
   fitRoom(id, target = null, following = false) {
     const room = this.data?.rooms[id];
-    if (!room) return;
+    if (!hasRoomBounds(room)) return;
     this.followFitRoom = following ? id : null;
     this.focusedRoom = id;
     this.endpoint.clearLayers();
@@ -213,7 +218,7 @@ export class Chart {
   paint(layer, showPoi, visibleRooms, showConnections, roomSymbols, preview) {
     if (!this.data) return;
     const {rooms, connections, preview_links, rifts} = this.data;
-    const accept = (room) => room && (layer === "all" || layer === "flat" || +layer === room.layer)
+    const accept = (room) => hasRoomBounds(room) && (layer === "all" || layer === "flat" || +layer === room.layer)
       && (!visibleRooms || visibleRooms.has(room.id));
     const interactive = Object.values(rooms).filter(accept);
     interactive.sort((a, b) => a.layer - b.layer);
@@ -237,9 +242,13 @@ export class Chart {
       for (const edge of showConnections ? connections[room.id] : []) {
         const other = rooms[edge.target];
         if (!accept(other)) continue;
-        const key = [room.id, other.id].sort().join("/");
-        if (seen.has(key)) continue;
-        seen.add(key);
+        const start = this.point(room.id, edge.exit);
+        const end = this.point(other.id, edge.arrival);
+        if (!start || !end) continue;
+        const fwd = linkKey(room.id, other.id, start, end);
+        const rev = linkKey(other.id, room.id, end, start);
+        if (seen.has(fwd) || seen.has(rev)) continue;
+        seen.add(fwd);
         const path = this.connectionPath(room.id, edge);
         if (path.length >= 2) {
           L.polyline(path, {...connectionStyle, renderer: this.endpointRenderer, noClip: true,
@@ -275,11 +284,19 @@ export class Chart {
       }
       if (showPoi && room.poi !== "shelter") {
         for (const edge of connections[room.id]) {
-          if (rooms[edge.target]?.poi !== "shelter" || !edge.exit || (visibleRooms && !visibleRooms.has(edge.target))) continue;
-          const title = `庇护所入口 · ${edge.target}`;
-          const marker = L.marker(this.point(room.id, edge.exit), {icon: mapIcon(roomSymbols?.shelter, "庇护", "symbol-poi"),
-            title, alt: title, zIndexOffset: 20}).on("click", () => this.onRoom(edge.target));
-          this.shelterMarkers.set(`${room.id}/${edge.target}`, marker);
+          const targetRoom = this.region.rooms[edge.target];
+          if (targetRoom?.poi === "shelter" && edge.exit && (!visibleRooms || visibleRooms.has(edge.target))) {
+            const title = `庇护所入口 · ${edge.target}`;
+            const marker = L.marker(this.point(room.id, edge.exit), {icon: mapIcon(roomSymbols?.shelter, "庇护", "symbol-poi"),
+              title, alt: title, zIndexOffset: 20}).on("click", () => this.onRoom(edge.target));
+            this.shelterMarkers.set(`${room.id}/${edge.target}`, marker);
+          } else if (targetRoom?.poi === "gate" && targetRoom.geometry_status === "logical_only" && edge.exit
+              && (!visibleRooms || visibleRooms.has(edge.target))) {
+            const dest = edge.gate_target_region ? ` → ${edge.gate_target_region}` : "";
+            const title = `${edge.target}${dest}（无底图矩形）`;
+            L.marker(this.point(room.id, edge.exit), {icon: mapIcon(roomSymbols?.gate, "业力", "symbol-poi symbol-logical-gate"),
+              title, alt: title, zIndexOffset: 22}).on("click", () => this.onRoom(edge.target)).addTo(this.poi);
+          }
         }
       }
       if (showPoi && room.poi && !this.sheltersWithEntrances.has(room.id)) {
@@ -518,7 +535,7 @@ export class Chart {
   }
 
   focus(id, point) {
-    if (!this.data?.rooms[id]) return;
+    if (!hasRoomBounds(this.data?.rooms[id])) return;
     this.followFitRoom = null;
     this.map.setView(this.point(id, point) || midpoint(this.data.rooms[id]), this.map.getZoom(), {animate: false});
   }

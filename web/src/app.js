@@ -915,7 +915,8 @@ async function refreshRoute() {
       const next = result.rooms[1];
       const exit = result.links[0]?.exit;
       const room = chart.region?.rooms[start];
-      const hint = exit && room ? `，出口位于房间内 (${Math.round((exit[1] - room.x) * 20)}, ${Math.round((exit[0] - room.y) * 20)})` : "";
+      const hint = exit && room && Number.isFinite(room.x) && Number.isFinite(room.y)
+        ? `，出口位于房间内 (${Math.round((exit[1] - room.x) * 20)}, ${Math.round((exit[0] - room.y) * 20)})` : "";
       const goal = result.steps.at(-1);
       const crossing = result.transition ? `经 ${result.transition.gate} 前往 ${result.transition.region}。` : "";
       const severity = {movement: 1, ascent: 2, worm_grass: 3, rain_deer: 4};

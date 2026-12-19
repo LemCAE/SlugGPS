@@ -1,3 +1,4 @@
+from collections import defaultdict
 from functools import lru_cache
 from hashlib import sha256
 from math import isfinite
@@ -10,7 +11,7 @@ from PIL import Image
 
 from tools.discovery import ASSETS
 from .campaigns import BASE, DLC, WATCHER, SLUGCATS, canonical_campaign, map_choice, region_groups
-from .flat_guides import apply_guide
+from .flat_guides import apply_guide_with_status
 from .flat_placement import improve_flat_placement
 from .room_geometry import read_room_tiles
 from .route_search import shortest_path
@@ -24,6 +25,7 @@ REGION_LABELS = {
     "VS": "管道堆场", "HR": "地平线",
 }
 ROOM = re.compile(r"^[A-Za-z0-9_ -]+$")
+GATE_ROOM = re.compile(r"^GATE_([A-Z0-9]+)_([A-Z0-9]+)$")
 CAMPAIGN_FILTER = re.compile(r"^\(([^)]+)\)\s*(.*)$")
 LEGACY_CAMPAIGNS = {"0": "white", "1": "yellow", "2": "red", "3": "night"}
 
@@ -46,9 +48,15 @@ def room_path(game, map_id, room, suffixes):
                  if (path := root / folder / f"{key}{suffix}.txt").is_file()), None)
 
 
-def room_exit_tile(game, map_id, room, links, target):
-    """Resolve a missing atlas connection only for an unambiguous native exit."""
-    if links.count(target) != 1:
+def has_room_bounds(room):
+    return (room is not None and room.get("geometry_status") != "logical_only"
+            and room.get("x") is not None and room.get("y") is not None
+            and (room.get("width") or 0) > 0 and (room.get("height") or 0) > 0)
+
+
+def room_exit_tile_for_slot(game, map_id, room, slot):
+    """Resolve a room exit tile for an explicit world connection slot."""
+    if not has_room_bounds(room):
         return None
     path = room_path(game, map_id, room["id"], ("",))
     if not path:
@@ -59,9 +67,15 @@ def room_exit_tile(game, map_id, room, links, target):
         return None
     if (width, height) != (room["width"], room["height"]):
         return None
-    slot = links.index(target)
     tiles = [tile for kind, tile, _, _, index in entrances if kind == "exit" and index == slot]
     return (*tiles[0], None) if len(tiles) == 1 else None
+
+
+def room_exit_tile(game, map_id, room, links, target):
+    """Resolve a missing atlas connection only for an unambiguous native exit."""
+    if links.count(target) != 1:
+        return None
+    return room_exit_tile_for_slot(game, map_id, room, links.index(target))
 
 
 def campaign_matches(selector, campaign):
@@ -254,6 +268,7 @@ class InstalledMapProvider:
         self.watcher_archive = WatcherArchive(cache.parent / "watcher-preview")
         version = game / ASSETS / "GameVersion.txt" if game else None
         self.version = read(version).strip() if version and version.is_file() else None
+        self.gate_ambiguities = set()
         self.catalog = {}
         if self.base:
             self.catalog = self._index()
@@ -330,6 +345,43 @@ class InstalledMapProvider:
     def files(self, map_id, code):
         return self.catalog.get(map_id, {}).get(code)
 
+    @lru_cache(maxsize=24)
+    def _gate_index(self, map_id):
+        """Lightweight world-only gate index over active campaign regions."""
+        installed = self.catalog.get(map_id)
+        if not installed:
+            return {}
+        story, optional = region_groups(map_id)
+        valid = set(story) | set(optional)
+        campaign = map_id.split("-")[-1]
+        index = defaultdict(list)
+        for code in sorted(valid):
+            entry = installed.get(code)
+            if not entry:
+                continue
+            world = parse_world(entry[3], campaign)
+            for name, (links, poi) in world.items():
+                if poi == "gate" and GATE_ROOM.fullmatch(name):
+                    if any(target in world and target != name for target in links):
+                        index[name].append(code)
+        return {name: tuple(codes) for name, codes in index.items()}
+
+    def resolve_gate_partner(self, map_id, code, gate_name):
+        """Resolve the unique partner region for a gate within the active campaign."""
+        code = code.upper()
+        gate_name = gate_name.upper()
+        if not GATE_ROOM.fullmatch(gate_name):
+            return None
+        candidates = self._gate_index(map_id).get(gate_name, ())
+        if code not in candidates:
+            return None
+        others = [item for item in candidates if item != code]
+        if len(others) == 1:
+            return others[0]
+        if len(others) > 1:
+            self.gate_ambiguities.add((map_id, gate_name, candidates))
+        return None
+
     @lru_cache(maxsize=32)
     def region(self, map_id, code):
         files = self.files(map_id, code)
@@ -342,7 +394,7 @@ class InstalledMapProvider:
             raise ValueError(f"{code}: expected a three-layer atlas")
         height = total_height // 3
         layout, dev_origins = {}, {}
-        endpoint_tiles = {}
+        endpoint_pairs = defaultdict(list)
         for line in read(layout_file).splitlines():
             name, separator, raw = line.partition(":")
             if not separator:
@@ -352,11 +404,16 @@ class InstalledMapProvider:
                 if len(fields) >= 6 and all(re.fullmatch(r"-?\d+", f) for f in fields[2:6]):
                     a, b, ax, ay, bx, by = fields[:6]
                     directions = fields[6:8]
-                    for index, (source, target, x, y) in enumerate(((a, b, ax, ay), (b, a, bx, by))):
-                        direction = directions[index] if index < len(directions) else ""
-                        endpoint_tiles[source.upper(), target.upper()] = (
-                            int(x), int(y), int(direction) if direction in {"0", "1", "2", "3"} else None
-                        )
+                    dir_a = int(directions[0]) if len(directions) > 0 and directions[0] in {"0", "1", "2", "3"} else None
+                    dir_b = int(directions[1]) if len(directions) > 1 and directions[1] in {"0", "1", "2", "3"} else None
+                    ua, ub = a.upper(), b.upper()
+                    iax, iay, ibx, iby = int(ax), int(ay), int(bx), int(by)
+                    pair_a = (iax, iay, dir_a, ibx, iby, dir_b)
+                    pair_b = (ibx, iby, dir_b, iax, iay, dir_a)
+                    if pair_a not in endpoint_pairs[ua, ub]:
+                        endpoint_pairs[ua, ub].append(pair_a)
+                    if pair_b not in endpoint_pairs[ub, ua]:
+                        endpoint_pairs[ub, ua].append(pair_b)
             else:
                 fields = raw.strip().split("><")
                 if len(fields) >= 5 and fields[4].strip() in {"0", "1", "2"}:
@@ -396,43 +453,124 @@ class InstalledMapProvider:
                     and set(game_rooms[unused][0]) == {"DISCONNECTED"}
                     and not any(unused in links for links, _ in game_rooms.values())):
                 del rooms[unused]
+        # Recover gate rooms that exist in world_*.txt with active links even
+        # when map_image_*.txt omits their atlas rectangle.
+        for name, (outgoing, poi) in game_rooms.items():
+            if poi == "gate" and GATE_ROOM.fullmatch(name) and name not in rooms:
+                if any(target in game_rooms and target != name for target in outgoing):
+                    rooms[name] = {"id": name, "x": None, "y": None, "width": None, "height": None,
+                                   "layer": None, "poi": "gate", "geometry_status": "logical_only"}
         connections = {}
+        tile_cache = {}
 
-        def endpoint(source, target):
-            tile = endpoint_tiles.get((source, target))
-            room = rooms[source]
-            if tile is None and source != target and source in game_rooms[target][0]:
-                tile = room_exit_tile(self.game, map_id, room, game_rooms[source][0], target)
-                endpoint_tiles[source, target] = tile
-            if tile and 0 <= tile[0] < room["width"] and 0 <= tile[1] < room["height"]:
-                return position(room, tile[0] * 20 + 10, tile[1] * 20 + 10), tile[2]
-            return None, None
+        def slot_tile(room_name, slot_index):
+            key = (room_name, slot_index)
+            if key not in tile_cache:
+                tile_cache[key] = room_exit_tile_for_slot(self.game, map_id, rooms[room_name], slot_index)
+            return tile_cache[key]
 
-        for source in rooms:
-            room = rooms[source]
+        def in_bounds(room, tx, ty):
+            return has_room_bounds(room) and 0 <= tx < room["width"] and 0 <= ty < room["height"]
+
+        for source, room in rooms.items():
             outgoing = game_rooms[source][0]
+            src_drawable = has_room_bounds(room)
             edges = []
-            for target in dict.fromkeys(outgoing):
+            for slot, target in enumerate(outgoing):
                 if target not in rooms:
                     continue
-                exit_point, direction = endpoint(source, target)
-                arrival, arrival_direction = endpoint(target, source)
-                edges.append({"target": target, "exit": exit_point,
-                              "arrival": arrival, "direction": direction, "arrival_direction": arrival_direction,
-                              "one_way": source not in game_rooms[target][0],
-                              "availability": "unknown" if room["poi"] == "gate" or rooms[target]["poi"] == "gate" else "layout"})
+                target_room = rooms[target]
+                dst_drawable = has_room_bounds(target_room)
+                parallel = outgoing.count(target) > 1
+                entries = endpoint_pairs.get((source, target), ())
+                exit_point = direction = exit_source = None
+                arrival = arrival_direction = None
+
+                if src_drawable:
+                    chosen = None
+                    if parallel:
+                        native = slot_tile(source, slot)
+                        if native:
+                            chosen = next((item for item in entries if item[0] == native[0] and item[1] == native[1]), None)
+                            if chosen is None and in_bounds(room, native[0], native[1]):
+                                exit_point = position(room, native[0] * 20 + 10, native[1] * 20 + 10)
+                                exit_source = "room_exit"
+                        elif len(entries) == 1:
+                            chosen = entries[0]
+                    elif len(entries) == 1:
+                        chosen = entries[0]
+                    elif len(entries) > 1:
+                        native = slot_tile(source, slot)
+                        if native:
+                            chosen = next((item for item in entries if item[0] == native[0] and item[1] == native[1]), None)
+                        if chosen is None:
+                            chosen = entries[0]
+                    elif source != target and source in game_rooms[target][0]:
+                        native = slot_tile(source, slot)
+                        if native and in_bounds(room, native[0], native[1]):
+                            exit_point = position(room, native[0] * 20 + 10, native[1] * 20 + 10)
+                            exit_source = "room_exit"
+
+                    if chosen is not None:
+                        sx, sy, sdir, dx, dy, ddir = chosen
+                        if in_bounds(room, sx, sy):
+                            exit_point = position(room, sx * 20 + 10, sy * 20 + 10)
+                            direction = sdir
+                            exit_source = "atlas"
+                        if dst_drawable and in_bounds(target_room, dx, dy):
+                            arrival = position(target_room, dx * 20 + 10, dy * 20 + 10)
+                            arrival_direction = ddir
+
+                if dst_drawable and arrival is None and source != target:
+                    target_links = game_rooms[target][0]
+                    if target_links.count(source) == 1:
+                        native_dst = slot_tile(target, target_links.index(source))
+                        if native_dst and in_bounds(target_room, native_dst[0], native_dst[1]):
+                            arrival = position(target_room, native_dst[0] * 20 + 10, native_dst[1] * 20 + 10)
+                    elif parallel and entries:
+                        arrivals = {(item[3], item[4], item[5]) for item in entries if in_bounds(target_room, item[3], item[4])}
+                        if len(arrivals) == 1:
+                            dx, dy, ddir = next(iter(arrivals))
+                            arrival = position(target_room, dx * 20 + 10, dy * 20 + 10)
+                            arrival_direction = ddir
+
+                edge = {
+                    "target": target,
+                    "exit": exit_point,
+                    "arrival": arrival,
+                    "direction": direction,
+                    "arrival_direction": arrival_direction,
+                    "exit_slot": slot,
+                    "one_way": source not in game_rooms[target][0],
+                    "availability": "unknown" if room["poi"] == "gate" or target_room["poi"] == "gate" else "layout",
+                }
+                if exit_source:
+                    edge["exit_source"] = exit_source
+                if target_room.get("geometry_status") == "logical_only" and target_room["poi"] == "gate":
+                    partner = self.resolve_gate_partner(map_id, code, target)
+                    if partner:
+                        edge["gate_target_region"] = partner
+                edges.append(edge)
             connections[source] = edges
         url = f"/api/maps/{map_id}/regions/{code}/layers"
         revision = atlas.stat().st_mtime_ns
-        flat_bounds = apply_guide(code, map_id, rooms)
+        drawable_rooms = {k: v for k, v in rooms.items() if has_room_bounds(v)}
+        flat_bounds, flat_status, flat_guide = apply_guide_with_status(code, map_id, drawable_rooms)
         if flat_bounds is None:
-            flat_bounds = cached_layout(self.cache, rooms, dev_origins, connections)
+            drawable_connections = {
+                k: [e for e in edges if e["target"] in drawable_rooms]
+                for k, edges in connections.items() if k in drawable_rooms
+            }
+            flat_bounds = cached_layout(self.cache, drawable_rooms, dev_origins, drawable_connections)
+        flat_rev = (sha256(json.dumps(sorted((k, v["flat"]) for k, v in drawable_rooms.items())).encode()).hexdigest()[:10]
+                    if flat_bounds else "")
         return {
             "id": code, "map_id": map_id, "english": english, "name": REGION_LABELS.get(code, english),
             "bounds": [[0, 0], [height, width]], "rooms": rooms, "connections": connections,
             "layers": [{"id": i, "image": f"{url}/{i}.png?rev={revision}"} for i in range(3)],
-            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev=4-{revision}-{layout_file.stat().st_mtime_ns}"}
+            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev=5-{flat_rev}-{revision}-{layout_file.stat().st_mtime_ns}"}
             if flat_bounds else None,
+            "flat_status": flat_status, "flat_guide": flat_guide,
             "source": "installed_game", "version": self.version,
         }
 
@@ -495,6 +633,8 @@ class InstalledMapProvider:
         room = region["rooms"].get(player.room.upper()) if region else None
         if not room:
             return {"precision": "unavailable"}
+        if not has_room_bounds(room):
+            return {"precision": "room", "room": room["id"], "layer": None}
         matching_room = (
             region["source"] == "installed_game" and self.version is not None and game_version == self.version
             and player.realized is True
@@ -522,6 +662,8 @@ class InstalledMapProvider:
         room = region["rooms"].get(room_name.upper()) if region else None
         if not room:
             return {"precision": "unavailable"}
+        if not has_room_bounds(room):
+            return {"precision": "room", "room": room["id"], "layer": None}
         width_tiles = creature.get("width_tiles")
         height_tiles = creature.get("height_tiles")
         size_matches = (width_tiles is None and height_tiles is None) or (width_tiles, height_tiles) == (
@@ -567,14 +709,17 @@ def find_route(region, start, target):
 
 
 def find_region_route(provider, map_id, start_region, start, target_region, target, *, details=None, start_tile=None):
+    resolve_gate = ((lambda code, room: provider.resolve_gate_partner(map_id, code, room))
+                    if hasattr(provider, "resolve_gate_partner") else None)
     return search_route(lambda code: provider.region(map_id, code), start_region, start, target_region, target,
-                        map_id=map_id, details=details, start_tile=start_tile)
+                        map_id=map_id, details=details, start_tile=start_tile, resolve_gate=resolve_gate)
 
 
 TRAVERSAL_COST = {"unverified": 1, "movement": 2, "ascent": 3, "worm_grass": 4, "rain_deer": 5}
 
 
-def search_route(get_region, start_region, start, target_region, target, *, map_id=None, details=None, start_tile=None):
+def search_route(get_region, start_region, start, target_region, target, *, map_id=None, details=None, start_tile=None,
+                 resolve_gate=None):
     start_data, target_data = get_region(start_region), get_region(target_region)
     if (not start_data or not target_data or start not in start_data["rooms"]
             or (target != "@shelter" and target not in target_data["rooms"])):
@@ -582,7 +727,7 @@ def search_route(get_region, start_region, start, target_region, target, *, map_
     regions = {start_region: start_data, target_region: target_data}
     anchor = None
     room = start_data["rooms"][start]
-    if start_tile and 0 <= start_tile[0] < room["width"] and 0 <= start_tile[1] < room["height"]:
+    if start_tile and has_room_bounds(room) and 0 <= start_tile[0] < room["width"] and 0 <= start_tile[1] < room["height"]:
         anchor = tuple(position(room, start_tile[0] * 20 + 10, start_tile[1] * 20 + 10))
     initial = (start_region, start, anchor)
 
@@ -595,17 +740,25 @@ def search_route(get_region, start_region, start, target_region, target, *, map_
         code, room, entry = node
         data = regions[code]
         choices = [(code, edge) for edge in data["connections"].get(room, []) if edge["availability"] != "blocked"]
-        gate = re.fullmatch(r"GATE_([A-Z0-9]+)_([A-Z0-9]+)", room)
-        if start_region != target_region and gate and code in gate.groups() and data["rooms"][room]["poi"] == "gate":
-            other = gate[2] if gate[1] == code else gate[1]
-            if other not in regions:
-                regions[other] = get_region(other)
-            other_data = regions[other]
-            if (other_data and other_data.get("source") != "community_preview"
-                    and other_data["rooms"].get(room, {}).get("poi") == "gate"):
-                choices.append((other, {"target": room, "availability": "region_gate", "one_way": None,
-                                        "exit": details.gate_exit(map_id, code, room, other) if details else None,
-                                        "arrival": details.gate_exit(map_id, other, room, code) if details else None}))
+        gate = GATE_ROOM.fullmatch(room)
+        if (start_region != target_region and gate and data.get("source") != "community_preview"
+                and data["rooms"][room]["poi"] == "gate"):
+            if resolve_gate is not None:
+                other = resolve_gate(code, room)
+            elif code in gate.groups():
+                other = gate[2] if gate[1] == code else gate[1]
+            else:
+                other = None
+            if other and other != code:
+                if other not in regions:
+                    regions[other] = get_region(other)
+                other_data = regions[other]
+                if (other_data and other_data.get("source") != "community_preview"
+                        and other_data["rooms"].get(room, {}).get("poi") == "gate"
+                        and any(edge["availability"] != "blocked" for edge in other_data["connections"].get(room, ()))):
+                    choices.append((other, {"target": room, "availability": "region_gate", "one_way": None,
+                                            "exit": details.gate_exit(map_id, code, room, other) if details else None,
+                                            "arrival": details.gate_exit(map_id, other, room, code) if details else None}))
         for next_code, edge in choices:
             conditions = details.traversal(map_id, code, room, entry, edge.get("exit")) if details else ()
             if conditions is None:
