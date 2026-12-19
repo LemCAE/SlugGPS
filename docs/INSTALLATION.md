@@ -6,7 +6,7 @@
 
 解压 `SlugGPS-Windows-x64-<版本>.zip` 到可写且长期保留的目录，关闭游戏后双击 `install.cmd`。启动游戏，在 Remix 启用 SlugGPS Telemetry，按需保存自动启动和局域网选项。升级时关闭服务与游戏后解压新版并重新安装，原位更新保留 runtime 配置。卸载时关闭游戏并执行 `uninstall.cmd`，解压目录保留。首次安装联网准备图标，独立包不含游戏资源和社区预览缓存。
 
-独立包构建方法见 [开发与维护](DEVELOPMENT.md#独立包构建)。本仓库当前不承诺已有公开发行包；若手头没有独立包，可按下文从源码安装。
+独立包构建方法见 [开发与维护](DEVELOPMENT.md#独立包构建)。独立包目前可在本地构建；尚无 GitHub Releases 发行包。若手头没有独立包，可按下文从源码安装。
 
 ## 先看演示
 
@@ -44,7 +44,7 @@ powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1
 
 无需启动游戏即可浏览区域地图和世界全览。手动启动的服务直接读取本机游戏安装目录，实时定位才需要游戏运行并启用采集模组。
 
-让平板和游戏电脑连进同一个局域网。双击 [start_lan.cmd](../start_lan.cmd)，把终端打印的 `http://局域网地址:8765` 输入平板浏览器。多网卡时可执行 `scripts/start.ps1 -Lan -Address 192.168.x.x` 指定游戏电脑的私有 IPv4。若本机服务可用而平板无法打开，确认 Windows 当前网络类型和路由器客户端隔离。确需开放端口时，可用管理员 PowerShell 单独运行 [防火墙脚本](../scripts/enable_lan_firewall.ps1)。它会确认一次，只开放指定 IP、TCP 端口、专用网络和本地子网。
+让平板和游戏电脑连进同一个局域网。独立包用户在 Remix 设置中启用自动启动与局域网访问，使用显示的二维码或地址连接。源码用户也可手动启动服务：双击 [start_lan.cmd](../start_lan.cmd)，把终端打印的 `http://局域网地址:8765` 输入平板浏览器。多网卡时可执行 `scripts/start.ps1 -Lan -Address 192.168.x.x` 指定游戏电脑的私有 IPv4。若本机服务可用而平板无法打开，确认 Windows 当前网络类型和路由器客户端隔离。确需开放端口时，可用管理员 PowerShell 单独运行 [防火墙脚本](../scripts/enable_lan_firewall.ps1)。它会确认一次，只开放指定 IP、TCP 端口、专用网络和本地子网。
 
 可以在 `runtime/config.json` 设置 `access_token`，使用 12 至 128 个字母、数字、下划线或连字符。浏览器会要求输入令牌。页面和遥测 WebSocket 使用同一个 HTTP 地址。Mod 的 UDP 始终发送到本机。
 
@@ -52,7 +52,7 @@ powershell -ExecutionPolicy Bypass -File scripts/install_mod.ps1
 
 在可信局域网内启用 Remix 的局域网访问，安装测试 APK 后扫码、选择发现的电脑或输入私有 IPv4 地址（默认 8765）。只支持 HTTP，数据未加密。地图页按系统返回键调整常亮、全屏、方向、亮度或切换电脑。默认自动连接上次使用的地址，连接失败时返回键可取消重试。
 
-Windows 服务仅在 LAN 模式通过系统 DNS-SD 发布 _sluggps._tcp，runtime/config.json 设置 `"discovery": false` 并重启可关闭。路由器屏蔽组播时用扫码或手动输入。遥测 UDP 仍只监听回环。
+Windows 服务仅在 LAN 模式通过系统 DNS-SD 发布 `_sluggps._tcp`，在 `runtime/config.json` 设置 `"discovery": false` 并重启可关闭。路由器屏蔽组播时用扫码或手动输入。遥测 UDP 仍只监听回环。
 
 客户端构建与测试签名见 [开发与维护](DEVELOPMENT.md#android-客户端构建)。
 
