@@ -1,5 +1,5 @@
-// Flat map coordinates are [y, x], in tiles. Route once per region, before
-// rounding the corners, so zoom and navigation never change the chosen lane.
+// Flat map coordinates are [y, x], in tiles. Route from the most detailed
+// available endpoints, then share the result with navigation.
 const OUT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const distance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
 const between = (x, a, b) => a <= x && x <= b;
@@ -154,7 +154,9 @@ export function linkKey(source, target, start, end) {
   return `${source}:${start[0]},${start[1]}->${target}:${end[0]},${end[1]}`;
 }
 
-export function flatLinks(rooms, connections, project) {
+// The keys always identify the visible mouths. Only the gap between the
+// native pipe ends is routed and rounded, never the tile paths themselves.
+export function flatLinks(rooms, connections, project, trace = () => null) {
   const byRoom = new Map(Object.values(rooms).map(r => [r.id, [r.y, r.x, r.y + r.height, r.x + r.width]]));
   const links = [];
   const seen = new Set();
@@ -176,8 +178,11 @@ export function flatLinks(rooms, connections, project) {
         continue;
       }
       seen.add(forwardKey);
-      links.push({source, target, start, end, forwardKey, reverseKey, hasExactReverse,
-        edge, from: byRoom.get(source), to: byRoom.get(target), length: distance(start, end)});
+      const fromPipe = trace(source, target, start) ?? [start];
+      const toPipe = trace(target, source, end) ?? [end];
+      const a = fromPipe.at(-1), b = toPipe.at(-1);
+      links.push({source, target, start: a, end: b, fromPipe, toPipe, forwardKey, reverseKey, hasExactReverse,
+        edge, from: byRoom.get(source), to: byRoom.get(target), length: distance(a, b)});
     }
   }
   const boxes = [...byRoom.values()];
@@ -188,7 +193,8 @@ export function flatLinks(rooms, connections, project) {
     const points = route(link, boxes, lines);
     if (!points) continue;
     for (let i = 1; i < points.length; i++) lines.push(segment(points[i - 1], points[i]));
-    const path = roundCorners(points, boxes, link);
+    const path = [...link.fromPipe.slice(0, -1), ...roundCorners(points, boxes, link),
+      ...link.toPipe.slice(0, -1).reverse()];
     paths.set(link.forwardKey, path);
     if (link.hasExactReverse) paths.set(link.reverseKey, [...path].reverse());
   }

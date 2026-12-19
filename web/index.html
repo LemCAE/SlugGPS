@@ -64,7 +64,7 @@
         </div>
       </section></div>
       <div id="home-browse"><section id="panel-browse" class="browse">
-        <div class="section-head"><h2>浏览地图</h2><button type="button" class="dock-panel" data-dock="browse">↗</button></div>
+        <div class="section-head"><h2>浏览地图</h2><button id="world-open" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>世界全览</button><button type="button" class="dock-panel" data-dock="browse">↗</button></div>
         <div class="selectors">
           <label><span class="campaign-label"><img id="campaign-icon" alt="" hidden>蛞蝓猫剧情</span><select id="campaign"></select></label>
           <label>区域<select id="region"></select></label>
@@ -148,7 +148,7 @@
                 <button id="access" class="quiet" hidden>设置访问令牌</button>
               </fieldset>
               <label class="layer-field">刷新上限<select id="refresh-rate"><option value="2">2 Hz</option><option value="5">5 Hz</option><option value="10" selected>10 Hz</option><option value="20">20 Hz</option><option value="30">30 Hz</option></select></label>
-              <label class="layer-field">墙壁明暗<select id="wall-palette" aria-describedby="wall-palette-note"><option value="light-walls">亮墙 · 暗空地</option><option value="dark-walls">暗墙 · 亮空地</option></select></label>
+              <label class="layer-field">墙壁明暗<select id="wall-palette" aria-describedby="wall-palette-note"><option value="light-walls">亮墙 · 暗空地</option><option value="dark-walls" selected>暗墙 · 亮空地</option></select></label>
               <p id="wall-palette-note" hidden></p>
               <label class="layer-field">细节密度<select id="detail-level"><option value="auto">随缩放自动调整</option><option value="overview">区域总览</option><option value="browse">房间浏览</option><option value="detail">房间细节</option></select></label>
               <label class="layer-field">跟随换房<select id="room-follow"><option value="fit">优先显示完整房间</option><option value="pan">平移并保持缩放</option></select></label>
@@ -163,15 +163,22 @@
                   <label><input id="show-transports" type="checkbox" checked> 区域交通入口</label>
                   <label><input id="show-npc" type="checkbox" checked> NPC 通行点</label>
                   <label><input id="show-dens" type="checkbox" checked> 生物巢穴入口</label>
-                  <label><input id="show-rifts" type="checkbox" checked> 守望者裂隙</label>
+                  <label><input id="show-rifts" type="checkbox" checked> 观望者裂隙</label>
+                </div>
+              </fieldset>
+              <fieldset class="settings-group">
+                <legend>管道虚线</legend>
+                <div class="layer-grid">
+                  <label><input id="show-room-traces" type="checkbox"> 房间内快捷管道</label>
+                  <label><input id="show-connections" type="checkbox" checked> 跨房间管道</label>
+                  <label><input id="show-creature-traces" type="checkbox"> 生物管道</label>
+                  <label><input id="show-blocked-traces" type="checkbox"> 封闭与死路管道</label>
                 </div>
               </fieldset>
               <div class="layer-grid">
                 <label><input id="poi" type="checkbox" checked> 庇护所与业力门</label>
                 <label><input id="show-tags" type="checkbox" checked> 房间标签</label>
                 <label><input id="show-geometry" type="checkbox" checked> 内部地形</label>
-                <label><input id="show-connections" type="checkbox" checked> 房间连接线</label>
-                <label><input id="show-room-traces" type="checkbox"> 房间内管道路迹（虚线）</label>
                 <label><input id="show-echoes" type="checkbox" checked> 回响位置</label>
               </div>
               <fieldset class="settings-group">

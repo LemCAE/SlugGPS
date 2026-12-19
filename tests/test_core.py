@@ -10,6 +10,7 @@ from server.app.live import Sessions
 from server.app.maps import (InstalledMapProvider, find_region_route, find_route, map_choice,
                              parse_world, parse_world_lines, position)
 from server.app.protocol import Player, decode
+from server.app.world import portal_records, requirements, route
 from tools.discovery import locate_game
 from tools.simulator import snapshot
 
@@ -106,6 +107,41 @@ class SessionTests(unittest.TestCase):
 
 
 class MapTests(unittest.TestCase):
+    def test_watcher_portal_kinds_and_runtime_destinations(self):
+        def warp(region="NULL", room="NULL", ripple="false"):
+            fields = ["0", "0", "Watcher", "Watcher", region, room] + ["0"] * 19 + [ripple]
+            return "WarpPoint><10><20><" + "~".join(fields)
+
+        self.assertEqual(list(portal_records("WSSR_LAB6", warp("WORA"))),
+                         [("WSSR_LAB6", "warp", "WORA", None, None)])
+        self.assertEqual(list(portal_records("WSKA_D07", warp(ripple="true"))),
+                         [("WSKA_D07", "ripple", "WRSA", "WRSA_L01", None)])
+        self.assertEqual(list(portal_records("WGWR_C09", warp())),
+                         [("WGWR_C09", "rot", "WORA", None, None)])
+        target = "DynamicWarpTarget><1><2><0~0~0~false~true"
+        self.assertEqual(list(portal_records("WGWR_A08", target)),
+                         [("WGWR_A08", "bad", None, None, "0")])
+        echo = "SpinningTopSpot><1><2><0~0~Watcher~NULL~NULL~NULL~NULL~1~true"
+        self.assertEqual(list(portal_records("WARA_P09", echo)),
+                         [("WARA_P09", "echoRipple", "WAUA", None, None)])
+
+
+    def test_world_gate_side_follows_physical_entrance(self):
+        pair = [("MS", 100, 100, 1), ("SL", 500, 200, 0)]
+        self.assertEqual(requirements(pair, ["R", "5"]), {"MS": "5", "SL": "R"})
+        logical = ("MS", 100, 100, None)
+        self.assertEqual(requirements([logical, pair[1]], ["R", "5"]), {"MS": "5", "SL": "R"})
+        self.assertEqual(requirements([logical, ("SL", 500, 200, None)], ["R", "5"]),
+                         {"MS": "?", "SL": "?"})
+
+    def test_world_gate_line_avoids_intervening_room(self):
+        walls = {(x, y): ("HI", "HI_A") for x in range(3, 7) for y in range(-2, 3)}
+        points = route([("SU", 0, 0, 0), ("HI", 100, 0, 1)], walls, {}, 10)
+        self.assertEqual((points[0], points[-1]), ([0, 0], [100, 0]))
+        self.assertGreater(max(abs(y) for x, y in points), 20)
+        for (x, y), (u, v) in zip(points, points[1:]):
+            self.assertTrue(x == u or y == v)
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
@@ -232,6 +268,28 @@ class MapTests(unittest.TestCase):
 
 
 class InstalledCalibration(unittest.TestCase):
+    def test_watcher_generated_terrain_and_campaign_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            provider = InstalledMapProvider(locate_game(), Path(directory))
+            files = provider.files("watcher", "SU")
+            if not files or files[0] is not None:
+                self.skipTest("Requires the Watcher layout without a rectangle table")
+            for code in ("SU", "HI", "CC", "SH", "LF"):
+                region = provider.region("watcher", code)
+                self.assertEqual(region["source"], "installed_layout")
+                self.assertEqual(region["bounds"], region["flat"]["bounds"])
+                boxes = []
+                for room in region["rooms"].values():
+                    x, y = room["x"], room["y"]
+                    self.assertEqual([y, x], room["flat"])
+                    right, top = x + room["width"], y + room["height"]
+                    self.assertFalse(any(x < b and right > a and y < d and top > c for a, b, c, d in boxes))
+                    boxes.append((x, right, y, top))
+            self.assertEqual(provider.region("downpour-saint", "SU")["name"], "郊外漂流场")
+            self.assertEqual(provider.region("white", "SU")["name"], "郊区")
+            self.assertIn("VS_BASEMENT01", provider.region("downpour-inv", "VS")["rooms"])
+            self.assertNotIn("VS_BASEMENT01", provider.region("downpour-night", "VS")["rooms"])
+
     def test_saint_room_variants_and_missing_atlas_links(self):
         with tempfile.TemporaryDirectory() as directory:
             provider = InstalledMapProvider(locate_game(), Path(directory))
@@ -259,7 +317,7 @@ class InstalledCalibration(unittest.TestCase):
             if provider.version != "v1.11.8" or not provider.files(campaign, "MS"):
                 self.skipTest("Requires Downpour v1.11.8")
             region = provider.region(campaign, "MS")
-            self.assertEqual(region["name"], "沉没巨构")
+            self.assertEqual(region["name"], "被浸没的巨构建筑")
             path = ["MS_MEM06", "MS_ARTERY12", "MS_CAPI04", "MS_BITTERACCESS"]
             for rooms in (path, path[::-1]):
                 route = find_route(region, rooms[0], rooms[-1])

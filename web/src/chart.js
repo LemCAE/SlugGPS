@@ -31,6 +31,8 @@ export function mapIcon(name, title, className = "", count = null) {
     image.alt = "";
     image.draggable = false;
     face.append(image);
+  } else if (className === "symbol-unlock") {
+    face.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 1 13 8 8 15 3 8Z"/><circle cx="8" cy="8" r="1"/></svg>';
   } else {
     face.textContent = title.slice(0, 2);
     face.classList.add("symbol-text");
@@ -50,7 +52,7 @@ export class Chart {
       zoomControl: false, attributionControl: false, preferCanvas: true
     }).setView([0, 0], 0);
     const scaleIcons = () => {
-      const factor = Math.max(.32, Math.min(1.22, 2 ** ((this.map.getZoom() - 2) * .38)));
+      const factor = Math.max(.32, Math.min(1, 2 ** ((this.map.getZoom() - 2) * .38)));
       this.map.getContainer().style.setProperty("--marker-scale", factor);
     };
     scaleIcons();
@@ -96,6 +98,7 @@ export class Chart {
     this.players = new Map();
     this.images = [];
     this.shelterMarkers = new Map();
+    this.connectedPairs = new Set();
     this.detailedShelterEntrances = new Set();
     this.onRoom = onRoom;
     this.onFocus = onFocus;
@@ -118,6 +121,7 @@ export class Chart {
     this.region = null;
     this.data = null;
     this.flatPaths = null;
+    this.pipeDetails = new Map();
     this.activeRoom = null;
     this.focusedRoom = null;
     clearTimeout(this.clickTimer);
@@ -128,7 +132,7 @@ export class Chart {
     this.clear();
     this.region = region;
     this.layout = layout;
-    this.projected = layout === "flat" && Boolean(region.flat);
+    this.projected = (layout === "flat" || region.source === "installed_layout") && Boolean(region.flat);
     this.map.getContainer().dataset.mapLayout = layout;
     this.data = region;
     this.sheltersWithEntrances = new Set(Object.entries(region.connections).flatMap(([source, edges]) =>
@@ -159,6 +163,41 @@ export class Chart {
     return [flat[0] + (point[0] - y), flat[1] + (point[1] - x)];
   }
 
+  pipeTrace(source, target, point) {
+    return this.pipeDetails?.get(source)?.get(target + ":" + point);
+  }
+
+  setPipeDetails(entries) {
+    if (!this.data) return;
+    const available = entries.filter(([, detail]) => detail?.available);
+    if (available.length === this.pipeDetails.size &&
+        available.every(([room]) => this.pipeDetails.has(room.id))) return;
+    this.pipeDetails.clear();
+    for (const [room, detail] of available) {
+      const pipes = new Map();
+      for (const node of detail.markers) {
+        if (node.kind !== "exit" || !node.target || !node.path || node.path.length < 2) continue;
+        const points = node.path.map(point => this.point(room.id, point));
+        pipes.set(node.target.room + ":" + points[0], points);
+      }
+      this.pipeDetails.set(room.id, pipes);
+    }
+    if (this.projected) {
+      this.flatPaths = flatLinks(this.data.rooms, this.data.connections,
+        (id, point) => this.point(id, point), (a, b, point) => this.pipeTrace(a, b, point));
+    }
+    // Detail requests complete after both the basemap and the route were painted.
+    this.paths.eachLayer(layer => {
+      const link = layer.options.roomLink;
+      if (link) {
+        const detailed = this.pipeDetails.has(link.source) || this.pipeDetails.has(link.edge.target);
+        layer.setLatLngs(this.connectionPath(link.source, link.edge));
+        layer.setStyle(this.connectionStyle(detailed));
+      }
+    });
+    if (this.renderedRoute) this.renderRoute(this.renderedRoute);
+  }
+
   connectionPath(source, edge) {
     const start = this.point(source, edge.exit);
     const end = this.point(edge.target, edge.arrival);
@@ -166,7 +205,10 @@ export class Chart {
     const path = this.flatPaths?.get(linkKey(source, edge.target, start, end));
     if (path && path[0][0] === start[0] && path[0][1] === start[1]
         && path.at(-1)[0] === end[0] && path.at(-1)[1] === end[1]) return path;
-    return connectionCurve(start, end, edge.direction, edge.arrival_direction);
+    const from = this.pipeTrace(source, edge.target, start) ?? [start];
+    const to = this.pipeTrace(edge.target, source, end) ?? [end];
+    return [...from.slice(0, -1), ...connectionCurve(from.at(-1), to.at(-1), edge.direction, edge.arrival_direction),
+      ...to.slice(0, -1).reverse()];
   }
 
   keepInView(point) {
@@ -215,8 +257,14 @@ export class Chart {
     this.images = [];
   }
 
+  connectionStyle(detailed) {
+    if (detailed) return {weight: 1.5, opacity: .85, dashArray: "4 3"};
+    return {weight: 1, opacity: this.projected ? .68 : .42, dashArray: this.projected ? "2 3" : "3 5"};
+  }
+
   paint(layer, showPoi, visibleRooms, showConnections, roomSymbols, preview) {
     if (!this.data) return;
+    if (this.data.source === "installed_layout") layer = "flat";
     const {rooms, connections, preview_links, rifts} = this.data;
     const accept = (room) => hasRoomBounds(room) && (layer === "all" || layer === "flat" || +layer === room.layer)
       && (!visibleRooms || visibleRooms.has(room.id));
@@ -227,11 +275,11 @@ export class Chart {
     this.poi.clearLayers();
     this.shelterMarkers.clear();
     this.painted = new Set(interactive.map((room) => room.id));
+    this.connectedPairs.clear();
     this.images.forEach((entry) => this.toggleImage(entry, layer, visibleRooms));
-    const connectionStyle = {color: ink("--muted"), opacity: this.projected ? 0.68 : 0.42, weight: 1,
-      dashArray: this.projected ? "2 3" : "3 5", interactive: false};
+    const connectionStyle = {color: ink("--muted"), interactive: false};
     if (showConnections && !visibleRooms && (layer === "all" || layer === "flat" || +layer === 0) && preview_links?.length) {
-      L.polyline(preview_links, connectionStyle).addTo(this.paths);
+      L.polyline(preview_links, {...connectionStyle, ...this.connectionStyle(false)}).addTo(this.paths);
     }
     const seen = new Set();
     for (const room of interactive) {
@@ -251,8 +299,11 @@ export class Chart {
         seen.add(fwd);
         const path = this.connectionPath(room.id, edge);
         if (path.length >= 2) {
-          L.polyline(path, {...connectionStyle, renderer: this.endpointRenderer, noClip: true,
-            smoothFactor: 0, className: "connection-link"}).addTo(this.paths);
+          this.connectedPairs.add(room.id + ":" + other.id);
+          this.connectedPairs.add(other.id + ":" + room.id);
+          const detailed = this.pipeDetails.has(room.id) || this.pipeDetails.has(other.id);
+          L.polyline(path, {...connectionStyle, ...this.connectionStyle(detailed), renderer: this.endpointRenderer, noClip: true,
+            smoothFactor: 0, className: "connection-link", roomLink: {source: room.id, edge}}).addTo(this.paths);
         }
       }
       const hit = L.rectangle(roomBounds(room), {weight: visibleRooms ? 1 : 0, color: ink("--muted"), opacity: .55,
@@ -335,6 +386,7 @@ export class Chart {
   }
 
   toggleImage({layer, image}, selection, visibleRooms) {
+    if (this.data?.source === "installed_layout") selection = "flat";
     if (selection === "flat" && !this.projected) selection = "all";
     if (!visibleRooms && (selection === "all" || selection === "flat" || +selection === layer)) {
       image.setOpacity(selection === "all" ? [.78, .88, 1][layer] : 1).addTo(this.map);

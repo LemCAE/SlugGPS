@@ -54,6 +54,8 @@ main { min-height: 0; display: grid; grid-template-columns: clamp(260px, 22vw, 3
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 24px; margin-bottom: 10px; }
 .section-head h2 { font-size: 14px; letter-spacing: .04em; }
 .section-actions { display: flex; align-items: center; gap: 6px; }
+#world-open { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 0 9px;
+  min-height: 34px; font-size: 12px; color: var(--green); white-space: nowrap; }
 .dock-panel { display: grid; place-items: center; min-height: 36px; min-width: 36px; color: var(--muted); background: transparent; }
 .precision { color: var(--blue); font-size: 12px; padding: 2px 6px; border: 1px solid var(--edge); border-radius: 3px; }
 .position-room { display: flex; align-items: center; min-width: 0; gap: 10px; color: var(--green); overflow-wrap: anywhere; }
@@ -169,13 +171,18 @@ h1 { font-weight: 700; font-size: clamp(20px, 2.2vw, 31px); line-height: 1.25; }
 .map-symbol { background: none; border: none; }
 .symbol-face { display: grid; place-items: center; position: relative; width: 21px; height: 21px;
   border-radius: 5px; background: color-mix(in srgb, var(--ground) 87%, transparent); outline: 1px solid var(--edge); color: var(--ink); }
-.symbol-face img { width: 17px; height: 17px; }
+/* Leaflet sets marker images to width:auto. Constrain both axes around the map anchor. */
+#map .symbol-face img, #map .live-creature-face img { display: block; width: 16px; height: 16px; object-fit: contain; }
+.symbol-face { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.symbol-unlock .symbol-face { color: var(--blue); }
 .symbol-face small { position: absolute; right: -8px; top: -6px; color: var(--ink); background: var(--surface); border: 1px solid var(--edge);
   border-radius: 3px; font: 700 10px/1.1 var(--mono); padding: 2px 3px; }
 .symbol-face.symbol-text { font-size: 9px; line-height: 1; }
 .symbol-normal .symbol-face, .symbol-hive .symbol-face, .symbol-waterfall .symbol-face,
 .symbol-garbagehole .symbol-face, .symbol-wormgrass .symbol-face { transform: scale(.78); }
 .symbol-dead .symbol-face, .symbol-sealed .symbol-face { opacity: .75; }
+.symbol-exit .symbol-face, .symbol-gate_crossing .symbol-face, .symbol-npc .symbol-face,
+.symbol-transport .symbol-face, .symbol-den .symbol-face { transform: scale(.74); }
 .symbol-exit .symbol-face { outline-color: #819c91; }
 .symbol-gate_crossing .symbol-face { outline-color: var(--amber); }
 .symbol-den .symbol-face, .symbol-spawn .symbol-face { outline-color: #7d9280; }

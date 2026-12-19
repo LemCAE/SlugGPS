@@ -17,7 +17,7 @@ SLUGCATS = {
     "spear": ("矛大师", "Spearmaster", "spear", "story"),
     "saint": ("圣徒", "Saint", "saint", "story"),
     "inv": ("索凡希尔", "Sofanthiel / Inv", "Inv", "hidden"),
-    "watcher": ("守望者", "The Watcher", "watcher", "story"),
+    "watcher": ("观望者", "The Watcher", "watcher", "story"),
 }
 ALIASES = {
     "survivor": "white", "monk": "yellow", "hunter": "red", "nightcat": "night",

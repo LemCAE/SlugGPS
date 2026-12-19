@@ -11,19 +11,42 @@ from PIL import Image
 
 from tools.discovery import ASSETS
 from .campaigns import BASE, DLC, WATCHER, SLUGCATS, canonical_campaign, map_choice, region_groups
-from .flat_guides import apply_guide_with_status
+from .flat_guides import apply_guide_with_status, GUIDES, CAMPAIGN_GUIDES
 from .flat_placement import improve_flat_placement
 from .room_geometry import read_room_tiles
 from .route_search import shortest_path
 from .watcher import WatcherArchive
+# https://rainworld.miraheze.org/wiki/Regions/zh-hans
 REGION_LABELS = {
-    "SU": "郊区", "HI": "工业区", "DS": "排水系统", "CC": "烟囱天篷",
-    "GW": "垃圾堆", "SI": "空中群岛", "SH": "阴影城堡", "SL": "海岸线",
-    "LF": "农场阵列", "UW": "外部", "SB": "地下", "SS": "五块卵石",
-    "OE": "外缘", "LC": "大都会", "MS": "沉没巨构", "RM": "消融巨构",
-    "LM": "仰望皓月", "DM": "仰望皓月", "CL": "静寂构造", "UG": "地下管道",
-    "VS": "管道堆场", "HR": "地平线",
+    "SU": "郊区", "HI": "工业区", "DS": "排水系统", "CC": "烟囱天棚",
+    "GW": "垃圾堆", "SI": "天空群岛", "SH": "阴影城堡", "SL": "海岸线",
+    "LF": "农场阵列", "UW": "外缘", "SB": "地下", "SS": "五块卵石",
+    "OE": "外层空间", "LC": "大都会", "MS": "被浸没的巨构建筑", "RM": "腐化之地",
+    "LM": "海滨设施", "DM": "仰望皓月", "CL": "无声构造", "UG": "地下森林",
+    "VS": "管道堆场", "HR": "魔方节点",
+    "WSKA": "暴雨铁路", "WSKB": "烈日巷", "WRFA": "珊瑚洞穴", "WRRA": "锈蚀残骸",
+    "WPGA": "柱林", "WARF": "以太山脊", "WSKD": "隐蔽堆层", "WMPA": "迁徙之路",
+    "WTDA": "炎热沙漠", "WTDB": "凄凉地带", "WARG": "表面", "WARD": "冷库",
+    "WBLA": "不毛之地", "WARE": "供热管道", "WRFB": "涡流泵", "WSKC": "风暴海岸",
+    "WVWA": "翠绿水道", "WVWB": "断裂通道", "WARB": "盐化区", "WARC": "腐臭幽谷",
+    "WPTA": "信号尖塔", "WARA": "破碎露台", "WAUA": "上古城市", "WORA": "外缘（观望者）",
+    "WHIR": "腐化工厂", "WSUR": "欲坠边缘", "WDSR": "衰败隧道", "WGWR": "受侵染的废土",
+    "WSSR": "不幸演化", "WRSA": "恶魔",
 }
+# Campaign displayname files override the base area, including its translation.
+SAINT_LABELS = {
+    "SU": "郊外漂流场", "HI": "冰雪纪念碑", "CC": "孤塔", "GW": "冰川荒地",
+    "VS": "贫瘠导管", "SL": "冷冽海岸", "SI": "风啸尖塔", "LF": "凄凉田野",
+    "SB": "原始地下世界",
+}
+
+
+def region_label(map_id, code, english):
+    if map_id == "downpour-saint" and code in SAINT_LABELS:
+        return SAINT_LABELS[code]
+    return REGION_LABELS.get(code, english)
+
+
 ROOM = re.compile(r"^[A-Za-z0-9_ -]+$")
 GATE_ROOM = re.compile(r"^GATE_([A-Z0-9]+)_([A-Z0-9]+)$")
 CAMPAIGN_FILTER = re.compile(r"^\(([^)]+)\)\s*(.*)$")
@@ -231,6 +254,48 @@ def flat_layout(rooms, origins, connections):
                      max(box[2] for box in placed.values()) - left]]
 
 
+def watcher_origins(code, rooms, origins, connections):
+    """Anchor shared rooms to the vanilla Wiki layout, keeping Watcher-only wings intact."""
+    guide = CAMPAIGN_GUIDES.get((code, "white")) or GUIDES.get((code, False))
+    if not guide or code == "LF":  # Only a short fragment of Farm Arrays remains.
+        return origins
+    result = {}
+    for name in rooms:
+        anchor = guide.get(name) or guide.get(name.removesuffix("W"))
+        if anchor:
+            result[name] = anchor[:2]
+    if not result:
+        return origins
+    # Translate each extra component relative to its connection to the shared map.
+    pending = set(rooms) - result.keys()
+    while pending:
+        group = [min(pending)]
+        pending.remove(group[0])
+        joins = []
+        for name in group:
+            for edge in connections[name]:
+                other = edge["target"]
+                if other in pending:
+                    pending.remove(other)
+                    group.append(other)
+                elif other in result:
+                    joins.append((name, other))
+        if joins:
+            start, neighbor = joins[0]
+            x, y = result[neighbor]
+            dx = x - origins[start][0]
+            dy = y + rooms[neighbor]["height"] + 50 - origins[start][1]
+            if len(group) > 1:
+                dy = max(pos[1] + rooms[key]["height"] - origins[i][1] + 30
+                         for i in group for key, pos in result.items()
+                         if pos[0] - rooms[i]["width"] - 20 < origins[i][0] + dx < pos[0] + rooms[key]["width"] + 20)
+            for i in group:
+                result[i] = origins[i][0] + dx, origins[i][1] + dy
+        else:
+            result.update((i, origins[i]) for i in group)
+    return result
+
+
 def cached_layout(cache, rooms, origins, connections):
     key = json.dumps(["placement-v3", rooms, origins, connections])
     output = cache / (sha256(key.encode()).hexdigest() + ".layout.json")
@@ -314,6 +379,16 @@ class InstalledMapProvider:
                 entries.setdefault(prefix + campaign, {})[code.upper()] = (
                     *bundle, world, read(english_path).strip() if english_path else code.upper()
                 )
+        # These five Watcher variants ship a room layout but no map_image table.
+        # Never substitute the ordinary campaign's atlas for their different rooms.
+        for code in ("su", "hi", "cc", "sh", "lf"):
+            folder = self.base.parent / "consolefiles/watcher/world" / code
+            layout = folder / f"map_{code}-watcher.txt"
+            world = folder / f"world_{code}.txt"
+            if layout.is_file() and world.is_file() and self.watcher.is_dir():
+                label = self.base / code / "displayname.txt"
+                english = read(label).strip() if label.is_file() else code.upper()
+                entries.setdefault("watcher", {}).setdefault(code.upper(), (None, None, layout, world, english))
         return entries
 
     def maps(self):
@@ -337,9 +412,10 @@ class InstalledMapProvider:
         records = dict(self.watcher_archive.regions) if map_id == "watcher" else {}
         records.update({code: entry[-1] for code, entry in installed.items()})
         story, optional = region_groups(map_id)
-        return [{"id": key, "name": REGION_LABELS.get(key, records[key]), "english": records[key],
+        return [{"id": key, "name": region_label(map_id, key, records[key]), "english": records[key],
                  "role": "story" if key in story else "optional" if key in optional else "other",
-                 "source": "installed_game" if key in installed else "community_preview"}
+                 "source": ("installed_layout" if installed[key][0] is None else "installed_game")
+                 if key in installed else "community_preview"}
                 for key in dict.fromkeys([*story, *optional, *sorted(records)]) if key in records]
 
     def files(self, map_id, code):
@@ -386,10 +462,17 @@ class InstalledMapProvider:
     def region(self, map_id, code):
         files = self.files(map_id, code)
         if files is None:
-            return self.watcher_archive.load(code) if map_id == "watcher" else None
+            preview = self.watcher_archive.load(code) if map_id == "watcher" else None
+            if preview and code in REGION_LABELS:
+                return {**preview, "name": REGION_LABELS[code]}
+            return preview
         atlas, rect_file, layout_file, world, english = files
-        with Image.open(atlas) as image:
-            width, total_height = image.size
+        generated = atlas is None
+        if generated:
+            width = total_height = 0
+        else:
+            with Image.open(atlas) as image:
+                width, total_height = image.size
         if total_height % 3:
             raise ValueError(f"{code}: expected a three-layer atlas")
         height = total_height // 3
@@ -427,7 +510,25 @@ class InstalledMapProvider:
                         dev_origins[name] = (round(dev_x / 2), round(dev_y / 2))
         game_rooms = parse_world(world, map_id.split("-")[-1])
         rooms = {}
-        for line in read(rect_file).splitlines():
+        if generated:
+            available = game_rooms.keys() & dev_origins.keys()
+            incoming = {target for key in available for target in game_rooms[key][0]}
+            for name in sorted(available):
+                links, poi = game_rooms[name]
+                if poi == "gate" and name not in incoming and not available.intersection(links):
+                    continue
+                path = room_path(self.game, map_id, name, ("",))
+                if not path:
+                    continue
+                with path.open(encoding="utf-8-sig", errors="replace") as f:
+                    f.readline()
+                    dimensions = f.readline().partition("|")[0].strip()
+                if not re.fullmatch(r"[1-9]\d*\*[1-9]\d*", dimensions):
+                    continue
+                w, h = map(int, dimensions.split("*"))
+                x, y = dev_origins[name]
+                rooms[name] = dict(id=name, x=x, y=y, width=w, height=h, layer=0, poi=game_rooms[name][1])
+        for line in (() if generated else read(rect_file).splitlines()):
             raw_name, separator, raw = line.partition(":")
             name = raw_name.strip().upper()
             numbers = raw.strip().split(",")
@@ -553,7 +654,7 @@ class InstalledMapProvider:
                 edges.append(edge)
             connections[source] = edges
         url = f"/api/maps/{map_id}/regions/{code}/layers"
-        revision = atlas.stat().st_mtime_ns
+        revision = (atlas or layout_file).stat().st_mtime_ns
         drawable_rooms = {k: v for k, v in rooms.items() if has_room_bounds(v)}
         flat_bounds, flat_status, flat_guide = apply_guide_with_status(code, map_id, drawable_rooms)
         if flat_bounds is None:
@@ -561,22 +662,50 @@ class InstalledMapProvider:
                 k: [e for e in edges if e["target"] in drawable_rooms]
                 for k, edges in connections.items() if k in drawable_rooms
             }
+            if generated:
+                dev_origins = watcher_origins(code, drawable_rooms, dev_origins, drawable_connections)
             flat_bounds = cached_layout(self.cache, drawable_rooms, dev_origins, drawable_connections)
+        if generated:
+            if not flat_bounds:
+                raise ValueError(f"{code}: missing Watcher room geometry")
+            height, width = flat_bounds[1]
+            for name, edges in connections.items():
+                for edge in edges:
+                    for field, key in (("exit", name), ("arrival", edge["target"])):
+                        if edge[field] is not None:
+                            room = drawable_rooms[key]
+                            y, x = room["flat"]
+                            edge[field] = [edge[field][0] + y - room["y"], edge[field][1] + x - room["x"]]
+            for room in drawable_rooms.values():
+                room["y"], room["x"] = room["flat"]
         flat_rev = (sha256(json.dumps(sorted((k, v["flat"]) for k, v in drawable_rooms.items())).encode()).hexdigest()[:10]
                     if flat_bounds else "")
+        flat_url = f"{url}/flat.svg?rev=5-{flat_rev}-{revision}-{layout_file.stat().st_mtime_ns}"
+        rifts = []
+        if generated:
+            for name, room in drawable_rooms.items():
+                settings = room_path(self.game, map_id, name, ("_settings-watcher", "_settings"))
+                if not settings:
+                    continue
+                for x, y, target, dest in re.findall(
+                    r"(?:WarpPoint|SpinningTopSpot)><([-\d.]+)><([-\d.]+)><[^,~]+~[^~]+~Watcher~(?:Watcher~)?(\w+)~(\w+)~", read(settings)
+                ):
+                    rifts.append(dict(room=name, point=position(room, float(x), float(y)),
+                                      target_region=target.upper(), target_room=dest.upper()))
         return {
-            "id": code, "map_id": map_id, "english": english, "name": REGION_LABELS.get(code, english),
+            "rifts": rifts,
+            "id": code, "map_id": map_id, "english": english, "name": region_label(map_id, code, english),
             "bounds": [[0, 0], [height, width]], "rooms": rooms, "connections": connections,
-            "layers": [{"id": i, "image": f"{url}/{i}.png?rev={revision}"} for i in range(3)],
-            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev=5-{flat_rev}-{revision}-{layout_file.stat().st_mtime_ns}"}
+            "layers": [{"id": 0, "image": flat_url}] if generated else [{"id": i, "image": f"{url}/{i}.png?rev={revision}"} for i in range(3)],
+            "flat": {"bounds": flat_bounds, "image": flat_url}
             if flat_bounds else None,
             "flat_status": flat_status, "flat_guide": flat_guide,
-            "source": "installed_game", "version": self.version,
+            "source": "installed_layout" if generated else "installed_game", "version": self.version,
         }
 
     def layer_image(self, map_id, code, layer, palette_mode="light-walls"):
         files = self.files(map_id, code)
-        if not files or layer not in range(3):
+        if not files or not files[0] or layer not in range(3):
             return None
         atlas = files[0]
         info = atlas.stat()

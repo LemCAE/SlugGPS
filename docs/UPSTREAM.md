@@ -25,6 +25,6 @@
 
 扩展地图现网的 `map.html` 和 `global.js` 将瓦片、`geo_features`、`tilenode_features`、`creatures_features`、`placedobject_features`、`roomtag_features` 分开加载。原版交互地图另用 `spawn_features`。SlugGPS 复用扩展站点的符号映射和原图标，并直接读取本机房间的地形、管道路径、世界生成配置和设置文件。
 
-图标导入读取扩展 Downpour 站点部署的名称映射和 PNG 文件。其中两个可选源文件未返回图像，即 `Dead_Seed_Cob_icon` 和 `Slugcat_icon`。已有符号保存在忽略的运行缓存。许可证声明见 [第三方声明](../THIRD_PARTY_NOTICES.md)，实际资源由 [扩展 Downpour 站点](https://rain-world-downpour-map.github.io/) 提供。
+图标导入读取扩展 Downpour 站点部署的名称映射和 PNG 文件。缺少的生物图标及解锁物标记取自 [Rain World Wiki 生物表](https://rainworld.miraheze.org/wiki/Creatures)、[竞技场](https://rainworld.miraheze.org/wiki/Arena)、[广播](https://rainworld.miraheze.org/wiki/Broadcast) 和 [观望者地图](https://github.com/alduris/watcher-map)。具体文件见 `tools/import_map_symbols.py`，图片只保存在本机缓存。其中两个可选源文件未返回图像，即 `Dead_Seed_Cob_icon` 和 `Slugcat_icon`。已有符号保存在忽略的运行缓存。许可证声明见 [第三方声明](../THIRD_PARTY_NOTICES.md)，原有符号由 [扩展 Downpour 站点](https://rain-world-downpour-map.github.io/) 提供。
 
 对照从该站点实际引用的三个数据文件读取，记录了每个文件的 SHA-256，并用出口及地形格重新对齐。选择原版剧情时按原版世界文件显示现行配置，因此某些巢穴与 Downpour 网图不同。[求生者 SU 数据](https://raw.githubusercontent.com/NobleCat57/vanilla-1.9.07b/v1.9.07b/white/su/region.json) · [求生者 HI 数据](https://raw.githubusercontent.com/NobleCat57/vanilla-1.9.07b/v1.9.07b/white/hi/region.json) · [僧侣 SU 数据](https://raw.githubusercontent.com/NobleCat57/vanilla-1.9.07b/v1.9.07b/yellow/su/region.json) · [本机对照结果](../runtime/evidence/phase2-upstream.json)

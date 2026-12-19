@@ -6,6 +6,22 @@ const room = (id, x, y, width = 10, height = 10) => ({id, x, y, width, height});
 const project = (_, p) => p;
 const link = (target, exit, arrival) => ({target, exit, arrival, direction: 0, arrival_direction: 2});
 
+test("pipe traces replace only the ends and preserve the mouth keys in both directions", () => {
+  const rooms = {A: room("A", 0, 0), B: room("B", 24, 0)};
+  const left = [[5.5, 6.5], [6.5, 6.5], [6.5, 7.5], [6.5, 8.5]];
+  const right = [[5.5, 27.5], [4.5, 27.5], [4.5, 26.5], [4.5, 25.5]];
+  const a = left[0], b = right[0];
+  const links = {A: [link("B", a, b)], B: [link("A", b, a)]};
+  for (const traces of [{A: left}, {A: left, B: right}]) {
+    const paths = flatLinks(rooms, links, project, id => traces[id]);
+    const path = paths.get(linkKey("A", "B", a, b));
+    assert.deepEqual(path.slice(0, left.length), left);
+    if (traces.B) assert.deepEqual(path.slice(-right.length), [...right].reverse());
+    assert.deepEqual(path.at(-1), b);
+    assert.deepEqual(paths.get(linkKey("B", "A", b, a)), [...path].reverse());
+  }
+});
+
 test("aligned exits are straight and missing endpoints are never invented", () => {
   const rooms = {A: room("A", 0, 0), B: room("B", 40, 0), C: room("C", 50, 20)};
   const start = [4.5, 8.5], end = [4.5, 41.5];

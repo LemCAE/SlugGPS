@@ -22,7 +22,7 @@ const activeStatus = (status) => status === "playing" || status === "paused";
 const gameModes = {story: "剧情", meadow: "Rain Meadow", arena: "竞技场", other: "其他模式"};
 const precisionNames = {position: "精确定位", shortcut: "管道格定位", held: "最后确认位置", room: "房间级定位", unavailable: "地图不支持"};
 const hasRoomPoint = (mapping) => mapping?.precision === "position" || mapping?.precision === "shortcut";
-const expansions = {base: "原版", downpour: "倾盆大雨 · Downpour", watcher: "守望者 · The Watcher"};
+const expansions = {base: "原版", downpour: "倾盆大雨 · Downpour", watcher: "观望者 · The Watcher"};
 const regionRoles = {story: "剧情区域", optional: "可选区域", other: "其他可浏览区域"};
 const chart = new Chart(setDestination, () => setFollow(false), focusSelected);
 let token = "";
@@ -53,7 +53,7 @@ const mapLayout = () => $("layer").value === "flat" ? "flat" : "layered";
 const viewKey = (mapId, code, layout) => `${mapId}/${code}${layout === "flat" ? "/flat-v3" : ""}`;
 
 const checkboxes = {poi: true, trail: true, spoilers: false, "show-geometry": true, "show-connections": true,
-  "show-room-traces": false,
+  "show-room-traces": false, "show-creature-traces": false, "show-blocked-traces": false,
   "show-exits": true, "show-pipes": true, "show-dens": true, "show-creatures": true, "show-tags": true,
   "live-creatures": false, "live-only-current-room": false, "live-show-realized": true,
   "live-show-abstract": true, "live-show-dead": true, "live-show-names": false,
@@ -92,7 +92,7 @@ for (const [id, initial] of Object.entries({"detail-level": "auto", "room-follow
     updateRoomCreatureStats();
   });
 }
-for (const [id, initial, onChange] of [["refresh-rate", "10", connect], ["wall-palette", "light-walls", loadTerrain]]) {
+for (const [id, initial, onChange] of [["refresh-rate", "10", connect], ["wall-palette", "dark-walls", loadTerrain]]) {
   $(id).value = preference(id, initial);
   if (!$(id).value) $(id).value = initial;
   $(id).addEventListener("change", () => {
@@ -125,6 +125,14 @@ async function fetchLocal(path, signal) {
   }
   return response;
 }
+
+$("world-open").addEventListener("click", async () => {
+  const map = mapList.find(item => item.id === $("campaign").value);
+  if (!map) return;
+  if ($("spoilers").checked && !confirm("世界全览会展示未探索的区域和房间，继续查看吗？")) return;
+  const {openWorld} = await import("./world.js");
+  openWorld(map, fetchLocal, $("wall-palette"));
+});
 
 function updateStaticControls() {
   const custom = $("static-mode").value === "custom";
@@ -311,6 +319,10 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
   const signal = request.controller.signal;
   selection = {map: mapId, region: code};
   drawn = "";
+  // Alternate character IDs may still arrive through telemetry or saved sessions.
+  for (const option of $("campaign").querySelectorAll("option[data-alternate]")) {
+    option.hidden = option.value !== mapId;
+  }
   $("campaign").value = mapId ?? "";
   const portrait = symbols.symbols?.[mapList.find(item => item.id === mapId)?.icon];
   if (portrait) $("campaign-icon").src = `/map-symbols/${portrait}.png?v=trim1`;
@@ -341,7 +353,7 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
     setText("region-en", name?.english === name?.name ? "" : name?.english || "");
     if (!code || !name) {
       chart.clear();
-      showMessage(mapId === "watcher" && !regions.length ? "守望者地图尚未载入。请安装 DLC 或按 README 导入社区预览。"
+      showMessage(mapId === "watcher" && !regions.length ? "观望者地图尚未载入。请安装 DLC 或按 README 导入社区预览。"
         : `区域 ${code ?? "—"} 暂无地图资源`);
       return;
     }
@@ -937,7 +949,7 @@ async function refreshRoute() {
     if (request !== routeVersion) return;
     route = null;
     chart.renderRoute(null);
-    routeMessage(error.message === "community_preview_no_route" ? "守望者社区预览仅支持地图浏览和房间级定位。" :
+    routeMessage(error.message === "community_preview_no_route" ? "观望者社区预览仅支持地图浏览和房间级定位。" :
       error.message === "unknown_room" ? "当前位置或目标房间缺少地图数据。" :
       error.message === "no_route" ? "从当前位置未找到可连通的路线，请检查所在通路。" : "无法获取路线，请检查服务连接。",
       error.message === "no_route" ? "未找到路线" : "路线不可用");
@@ -998,9 +1010,14 @@ async function boot() {
     $("access").hidden = !token;
     options($("campaign"), mapList, (item) => item.name + ({alternate: " · 替代", hidden: " · 隐藏"}[item.mode] || ""),
       (item) => expansions[item.variant]);
+    for (const item of mapList.filter(item => item.mode === "alternate")) {
+      const option = Array.from($("campaign").options).find(o => o.value === item.id);
+      option.dataset.alternate = "";
+      option.hidden = true;
+    }
     connect();
     if (mapList.length) {
-      const saved = preference("campaign", "white");
+      const saved = preference("campaign", "white").replace(/(^|-)night$/, "$1white");
       const initial = mapList.find(item => item.id === saved) ?? mapList[0];
       const region = preference(`region.${initial.id}`, initial.id === saved ? preference("region", null) : null);
       loadRegion(initial.id, region);

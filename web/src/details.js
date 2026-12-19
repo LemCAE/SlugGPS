@@ -1,3 +1,4 @@
+import {resolveCreatureSymbol} from "./creatures.js";
 import {mapIcon, roomBounds} from "./chart.js";
 
 const NODES = {
@@ -10,6 +11,9 @@ const NODES = {
 };
 const NODE_TOGGLES = {normal: "pipes", exit: "exits", gate_crossing: "gate-crossings", den: "dens",
   sealed: "sealed", dead: "dead", npc: "npc", transport: "transports"};
+const TRACE_TOGGLES = {normal: "room-traces", exit: "connections", gate_crossing: "connections",
+  den: "creature-traces", npc: "creature-traces", transport: "creature-traces",
+  sealed: "blocked-traces", dead: "blocked-traces"};
 const ENTITY_NAMES = {
   Green: "绿蜥蜴", Pink: "粉蜥蜴", Blue: "蓝蜥蜴", Yellow: "黄蜥蜴", Cyan: "青蜥蜴",
   Red: "红蜥蜴", White: "白蜥蜴", Black: "黑蜥蜴", Scavenger: "拾荒者",
@@ -18,7 +22,9 @@ const ENTITY_NAMES = {
 };
 const OBJECT_NAMES = {
   DangleFruit: "蓝果", SeedCob: "爆米花植株", KarmaFlower: "业力花", DataPearl: "珍珠",
-  UniqueDataPearl: "区域珍珠", BlueToken: "解锁物", GreenToken: "角色解锁",
+  UniqueDataPearl: "区域珍珠", BlueToken: "蓝色解锁物", GreenToken: "角色解锁", GoldToken: "金色解锁物",
+  RedToken: "红色解锁物", WhiteToken: "广播解锁物", DevToken: "开发者解锁物",
+  UnlockToken: "解锁物", CollectToken: "收集解锁物",
   ScavengerOutpost: "拾荒者收费站", ScavengerTreasury: "拾荒者藏品 / 商人"
 };
 const LEVEL_NAMES = {overview: "区域总览", browse: "房间浏览", detail: "房间细节"};
@@ -35,7 +41,7 @@ function element(tag, value, className) {
 }
 
 function localStyleOptions() {
-  const ids = ["geometry", "room-traces", ...Object.values(NODE_TOGGLES), "creatures", "tags", "food",
+  const ids = ["geometry", ...new Set(Object.values(TRACE_TOGGLES)), ...Object.values(NODE_TOGGLES), "creatures", "tags", "food",
     "pearl", "unlock", "items", "other", "hide-reveals"];
   const settings = Object.fromEntries(ids.map(id => [id, document.getElementById("show-" + id).checked]));
   settings.mode = document.getElementById("static-mode").value;
@@ -140,6 +146,7 @@ export class DetailLayer {
   }
 
   clear() {
+    this.chart.setPipeDetails([]);
     this.controller?.abort();
     this.generation += 1;
     this.hash = "";
@@ -172,7 +179,10 @@ export class DetailLayer {
       && area.intersects(L.latLngBounds(roomBounds(room))));
     const distance = (room) => Math.hypot(center.lat - room.y - room.height / 2, center.lng - room.x - room.width / 2);
     rooms.sort((a, b) => distance(a) - distance(b));
-    if (level !== "detail") return rooms.slice(0, 18);
+    return level === "detail" ? rooms : rooms.slice(0, 18);
+  }
+
+  detailRooms(rooms) {
     if (this.chart.layout === "flat") return rooms.slice(0, 10);
     const selected = rooms.find(room => room.id === this.chart.focusedRoom)
       || rooms.find(room => room.id === this.chart.activeRoom) || rooms[0];
@@ -195,17 +205,30 @@ export class DetailLayer {
     const settings = localStyleOptions();
     const selected = document.getElementById("static-group").value;
     const group = selected === "linked" ? document.getElementById("creature-group").value : selected;
-    const rooms = this.visibleRooms(data, level).sort((a, b) => a.id.localeCompare(b.id));
+    const visible = this.visibleRooms(data, level);
+    const rooms = level === "detail" ? this.detailRooms(visible) : visible;
+    // A visible connection can end on another depth. Load both pipe paths
+    // without adding labels, objects or terrain from the other depth.
+    const requested = [...rooms];
+    if (level === "detail" && visible.length > rooms.length) {
+      const neighbors = new Set(rooms.flatMap(room => (data.connections[room.id] ?? []).map(edge => edge.target)));
+      for (const room of visible) {
+        if (requested.length === 20) break;
+        if (!rooms.includes(room) && neighbors.has(room.id)) requested.push(room);
+      }
+    }
+    rooms.sort((a, b) => a.id.localeCompare(b.id));
     const prefix = `${data.map_id}/${data.id}/${level}/`;
     const hideUnvisited = document.getElementById("spoilers").checked;
-    const hash = JSON.stringify([prefix, rooms.map(room => room.id), group, settings, hideUnvisited]);
+    const hash = JSON.stringify([prefix, rooms.map(room => room.id), requested.map(room => room.id).sort(),
+      group, settings, hideUnvisited]);
     if (hash === this.hash) return;
     this.hash = hash;
     this.controller?.abort();
     const controller = new AbortController();
     this.controller = controller;
     const generation = ++this.generation;
-    const missing = rooms.filter(room => !this.cache.has(prefix + room.id));
+    const missing = requested.filter(room => !this.cache.has(prefix + room.id));
     try {
       if (missing.length) {
         const query = new URLSearchParams({rooms: missing.map(room => room.id).join(","), view: level});
@@ -215,7 +238,9 @@ export class DetailLayer {
         while (this.cache.size > 100) this.cache.delete(this.cache.keys().next().value);
       }
       if (generation !== this.generation || data !== this.chart.data) return;
-      const entries = rooms.map(room => [room, this.cache.get(prefix + room.id)]);
+      const entry = room => [room, this.cache.get(prefix + room.id)];
+      this.chart.setPipeDetails(level === "detail" ? requested.map(entry) : []);
+      const entries = rooms.map(entry);
       const focused = entries.find(([room]) => room.id === this.chart.focusedRoom);
       if (focused && !focused[1]?.available)
         document.getElementById("detail-indicator").textContent = "房间细节暂缺";
@@ -227,6 +252,7 @@ export class DetailLayer {
     } catch (error) {
       if (!controller.signal.aborted && data === this.chart.data) {
         document.getElementById("detail-indicator").textContent = "房间细节暂不可用";
+        this.chart.setPipeDetails([]);
         this.clearLayers();
       }
     }
@@ -277,12 +303,16 @@ export class DetailLayer {
       if (settings.mode !== "custom" && ["hive", "wormgrass", "garbagehole"].includes(node.kind)) continue;
       const exit = ["exit", "gate_crossing", "sealed"].includes(node.kind);
       if (!detailed && !exit) continue;
-      if (detailed && settings["room-traces"] && node.path?.length >= 2) {
+      const trace = TRACE_TOGGLES[node.kind];
+      // An atlas mismatch keeps the schematic link, never a second, offset stroke.
+      const joined = node.kind === "exit" && this.chart.connectedPairs.has(room.id + ":" + node.target?.room);
+      if (detailed && settings[trace] && !joined && node.path?.length >= 2) {
         const key = [node.point.join("/"), node.end.join("/")].sort().join(":");
         if (!traces.has(key)) {
           traces.add(key);
           L.polyline(node.path.map(point => this.chart.point(room.id, point)),
-            {color: "#8bbdb8", weight: 1.5, opacity: .62,
+            {color: "#8bbdb8", weight: 1.5, opacity: .62, renderer: this.chart.endpointRenderer,
+              className: "pipe-trace trace-" + node.kind, smoothFactor: 0,
               dashArray: "3 3", interactive: false}).addTo(this.lines);
         }
       }
@@ -352,7 +382,7 @@ export class DetailLayer {
       if (entry.lineage) {
         const active = entry.lineage.find(step => step.creature !== "NONE" && (group === "all" || step.group === group))
           || entry.lineage.find(step => step.creature !== "NONE");
-        icon ||= this.symbols.symbols?.[active?.creature];
+        icon ||= resolveCreatureSymbol(this.symbols, active?.creature);
         const lineage = element("details", null, "spawn-lineage");
         lineage.append(element("summary", `Lineage · ${displaySpecies(entry.creature)}${entry.night ? " · 夜间" : ""}`));
         const stages = element("ol");
@@ -363,7 +393,7 @@ export class DetailLayer {
         lineage.append(stages);
         popup.append(lineage);
       } else {
-        icon ||= this.symbols.symbols?.[entry.creature];
+        icon ||= resolveCreatureSymbol(this.symbols, entry.creature);
         const condition = conditions(entry);
         popup.append(element("p", `${displaySpecies(entry.creature)} × ${entry.count}${condition ? " · " + condition : ""}`));
       }

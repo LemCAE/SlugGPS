@@ -2,6 +2,7 @@ import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from functools import lru_cache
 from hashlib import sha256
 from uuid import uuid4
 import hmac
@@ -26,6 +27,7 @@ import uvicorn
 from tools.discovery import locate_game
 from .details import InstalledDetails, SAFE_SYMBOL, preview_den
 from .live import Receiver, Sessions
+from .world import overview
 from .maps import InstalledMapProvider, map_choice
 from .route_worker import Engine, LegacyRoute, ExperimentalRoute, RouteWorker
 from concurrent.futures.process import BrokenProcessPool
@@ -243,6 +245,14 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
     @app.get("/api/maps")
     def maps():
         return provider.maps()
+
+    @app.get("/api/maps/{map_id}/world")
+    @lru_cache(maxsize=4)
+    def world(map_id: str):
+        items = provider.regions(map_id)
+        if not items:
+            raise HTTPException(404, "unknown_map")
+        return overview(provider, map_id, items)
 
     @app.get("/api/maps/{map_id}/regions")
     def regions(map_id: str):

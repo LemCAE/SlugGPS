@@ -51,6 +51,10 @@ export const CREATURE_NAMES = {
 };
 
 const SYMBOL_ALIASES = {
+  Templar: "ScavengerTemplar", Disciple: "ScavengerDisciple",
+  Basilisk: "BasiliskLizard", Blizzard: "BlizzardLizard", Indigo: "IndigoLizard", Peach: "PeachLizard",
+  RotBehemoth: "RotLoach", RBehemoth: "RotLoach", BigRot: "RotLoach",
+  Cicada: "CicadaA",
   Fly: "batfly", Batfly: "batfly", WormGrass: "wormgrass",
   FireBug: "Firebug",
   AquaCenti: "Aquapede",
@@ -62,6 +66,8 @@ const SYMBOL_ALIASES = {
   SpitLizard: "SpitLizard",
   EliteScavenger: "ScavengerElite",
 };
+
+const aliasesByName = new Map(Object.entries(SYMBOL_ALIASES).map(([name, id]) => [name.toLowerCase(), id]));
 
 const PRECISION_LABELS = {
   precise: "精确物理位置",
@@ -101,13 +107,13 @@ export function resolveCreatureSymbol(symbols, species, variant) {
     if (variant === "elite" && map.ScavengerElite) return map.ScavengerElite;
   }
   if (map[species]) return map[species];
-  const alias = SYMBOL_ALIASES[species];
+  const lower = species.toLowerCase();
+  const alias = aliasesByName.get(lower);
   if (alias && map[alias]) return map[alias];
   if (species.endsWith("Lizard")) {
     const shortName = species.slice(0, -6);
     if (map[shortName]) return map[shortName];
   }
-  const lower = species.toLowerCase();
   const match = Object.keys(map).find(k => k.toLowerCase() === lower);
   return match ? map[match] : null;
 }
