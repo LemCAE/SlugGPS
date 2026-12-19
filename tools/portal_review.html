@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlugGPS · 管口复审</title>
+<style>
+:root{--ink:#193644;--dim:#526e7d;--edge:#cedbe2;--accent:#076d74;--active:#d8f1ed;--paper:#edf3f6;--pin:#ad0454}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;background:white}
+button,select,input,textarea{font:inherit;color:inherit;border:1px solid var(--edge);background:white;border-radius:6px;padding:7px 11px;min-width:0}
+button,select{cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #1a83ba;outline-offset:1px}
+[hidden]{display:none!important}
+button.on,.primary,.on:hover:not(:disabled),.primary:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:white}
+header,.row,footer,nav,.title{display:flex;align-items:center;gap:8px}
+header{min-height:62px;padding:10px 20px;flex-wrap:wrap;background:#173746;color:white}
+header b{font-size:20px;font-weight:650;letter-spacing:-.5px;margin-right:12px}
+header button{background:transparent;border-color:#66848f;font-size:13px}
+header button:hover:not(:disabled){background:white}
+header .primary{background:#b8ebe1;color:#0e433f;border-color:#b8ebe1}
+.push{margin-left:auto}
+progress{width:105px;accent-color:#2a9e9f;height:9px}
+main{display:grid;grid-template-columns:206px minmax(0,1fr) 345px;height:calc(100dvh - 62px)}
+aside,section,article{min-height:0;min-width:0}
+aside,section{display:flex;flex-direction:column}
+aside{border-right:1px solid var(--edge)}
+.filters{padding:14px 12px 8px;display:grid;gap:7px}
+.filters>*{width:100%}
+#rooms{overflow-y:auto;scrollbar-width:thin;flex:1}
+#rooms button{width:100%;display:flex;align-items:center;gap:7px;text-align:left;border:none;border-radius:0;padding:10px 9px;font-size:13px}
+#rooms .current{background:var(--active);box-shadow:inset 4px 0 var(--accent);color:#075862}
+#rooms button span{overflow-wrap:anywhere;font-weight:600}
+small,.muted{font-size:12px;color:var(--dim)}
+.title{padding:16px 18px;flex-wrap:wrap;border-bottom:1px solid var(--edge)}
+h1,h2,p{margin:0}
+h1{font-size:23px;line-height:1.25;letter-spacing:-.5px}
+h2{font-size:16px}
+#frame{background:var(--paper);position:relative;overflow:hidden;flex:1;touch-action:none;cursor:grab;min-height:205px}
+#frame:active{cursor:grabbing}
+#sheet{position:absolute;transform-origin:0 0;pointer-events:none}
+#sheet img{display:block}
+.target{position:absolute;width:30px;height:30px;transform:translate(-50%,-50%);border-radius:50%;border:3px solid white;box-shadow:0 0 0 3px #097580}
+.target.to{box-shadow:0 0 0 3px var(--pin)}
+#legend,.ports{display:flex;gap:8px 16px;flex-wrap:wrap;padding:10px 16px;font-size:12px}
+#legend{border-bottom:1px solid var(--edge);background:var(--paper)}
+i{display:inline-block;width:11px;height:10px;background:var(--c);margin-right:5px}
+.ports{padding-block:13px}
+.ports strong{color:var(--pin);font-size:15px}
+article{border-left:1px solid var(--edge);overflow:auto;padding:18px}
+nav{flex-wrap:wrap;margin:12px 0}
+nav button{padding:5px 10px;font-weight:600}
+nav button.done:after{content:" ✓"}
+nav button.flag{border-color:#c55a20}
+#direction{font-size:25px;font-weight:bold;white-space:nowrap}
+#source{color:var(--accent)}
+#dest{color:var(--pin)}
+#choose{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:9px 0}
+#choose button{padding:9px 3px}
+textarea{resize:vertical;width:100%;min-height:65px}
+footer{margin:9px 0 17px}
+#reveal{width:100%}
+#evidence p{padding:10px 0;border-bottom:1px solid var(--edge);font-size:13px;overflow-wrap:anywhere}
+#evidence b{display:block;font-size:14px;margin-bottom:3px}
+.notice{color:#91400d;background:#fff4dc;padding:8px 14px;font-size:13px}
+dialog{width:min(680px,95vw);max-height:90dvh;overflow:auto;color:var(--ink);border:none;border-radius:12px;padding:24px}
+dialog::backdrop{background:#0c293d99}
+dialog p{margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;border-bottom:1px solid var(--edge);padding:8px 4px}
+pre{white-space:pre-wrap;font:inherit}
+#mobile{display:none}
+@media(max-width:1090px){
+ main{grid-template-columns:minmax(0,1fr) 315px}
+ aside{display:none}
+ #mobile{display:flex;width:100%;gap:7px;flex-wrap:wrap}
+ #mobile select{flex:1}
+ .title{padding:10px}
+}
+@media(max-width:740px){
+ header{padding:9px 12px;gap:5px;display:grid;grid-template-columns:1fr auto auto}
+ header b{grid-column:span 2}
+ header #report{margin-left:0}
+ header #count{text-align:right}
+ header b{font-size:17px}
+ header button{padding:5px 9px}
+ progress,#counterLabel{display:none}
+ main{display:block;height:auto}
+ #frame{flex:none;height:42dvh}
+ .title{gap:5px}
+ h1{font-size:19px}
+ article{padding:12px 16px;border-top:1px solid var(--edge);overflow:visible}
+ .ports,#legend{padding:7px 10px;gap:3px 9px}
+}
+</style>
+<header>
+<b>SlugGPS　管口复审</b>
+<span id="counterLabel">已判方向</span><span id="count"></span><progress></progress>
+<button class="push" id="report">试验结果</button><button id="load">导入</button><button class="primary" id="save">导出复审</button>
+<input type="file" id="file" accept=".json" hidden>
+</header>
+<main>
+<aside>
+<div class="filters"><input id="search" aria-label="查找房间" placeholder="房间编号或名称">
+<select id="filter" aria-label="筛选"><option value="all">全部房间</option><option value="todo">还有方向未判</option>
+<option value="conflict">模型有分歧</option><option value="risk">模型放行隔离通路</option>
+<option value="miss">一致可达但格网隔离</option>
+<option value="repeat">重复判读样本</option><option value="env">特殊重力提示</option></select>
+<small id="found"></small></div><div id="rooms"></div>
+</aside>
+<section>
+<div class="title">
+<div id="mobile"><select aria-label="房间" id="jump"></select><select id="filter2" aria-label="筛选房间"></select></div>
+<div><h1 id="name"></h1><small id="meta"></small></div>
+<div class="push row"><button id="less" aria-label="缩小">−</button><button id="fit">整房</button><button id="more" aria-label="放大">＋</button></div>
+</div>
+<div class="notice" id="warning" hidden>设置含特殊重力效果。本轮统一按普通重力判图。</div>
+<div id="frame"><div id="sheet"><img alt="房间静态地形" id="map"><span class="target" id="start"></span><span class="target to" id="end"></span></div></div>
+<div id="legend"><span><i style="--c:#2c404d"></i>实墙</span><span><i style="--c:#c46100"></i>杆</span><span><i style="--c:#7247b8"></i>单向板</span><span><i style="--c:#13bdda"></i>内管</span><span><i style="--c:#85cfef"></i>水域</span><span><i style="--c:#f33859"></i>舌草</span><span>网格 5 格</span></div>
+<div id="ports" class="ports"></div>
+</section>
+<article>
+<div class="row"><h2>选择方向</h2><small class="push" id="position"></small></div>
+<nav></nav>
+<div class="row"><div id="direction"><span id="source"></span> → <span id="dest"></span></div><button class="push" id="flip">反向 ⇄</button></div>
+<p class="muted" id="route"></p>
+<p style="margin-top:14px">你的判断</p>
+<small>白猫，普通重力，无初始道具。允许常用技巧。</small>
+<div id="choose"></div>
+<textarea id="note" placeholder="可选备注，例如需要插矛的位置" aria-label="备注"></textarea>
+<div class="row"><small id="storage"></small><button class="push" id="undo">清除本项</button></div>
+<footer><button id="prev">上一项</button><button class="primary" id="next">下一项</button><button id="skip" class="push">下一未判</button></footer>
+<button id="reveal" aria-expanded="false">查看模型意见</button>
+<div id="evidence" hidden></div>
+</article>
+</main>
+<dialog><div class="row"><h2>白猫静态判图试验</h2><button class="push" id="close">关闭</button></div>
+<div id="summary"></div>
+<details><summary>本轮判读规则</summary><pre id="rules"></pre></details></dialog>
+<script>
+const D=/*RESULTS*/;
+const $=id=>document.getElementById(id), nav=document.querySelector("nav");
+const labels={E:"简单",M:"普通",H:"困难",C:"有条件",X:"不通",U:"不确定"};
+const roomName=c=>c.key.split("/").at(-1), key=(c,p)=>c.id+"-"+p;
+const separated=t=>["sealed","split"].includes(t.ref);
+const risky=t=>separated(t)&&Object.values(t.votes).some(v=>"EMH".includes(v[0]));
+const miss=t=>risky(t)&&!t.conflict;
+const storage="slug-review-"+D.revision, all=D.cases.flatMap(c=>Object.keys(c.directions).map(p=>key(c,p)));
+let c=D.cases[0],pair="AB",shown=false,entries={},visible=[],zoom=1,x=0,y=0,scale=1;
+function text(id,value){$(id).textContent=value}
+function button(title,fn,cls=""){let b=document.createElement("button");b.textContent=title;b.onclick=fn;b.className=cls;return b}
+function current(){return key(c,pair)}
+function stored(k){return !!entries[k]?.vote}
+function persist(){
+ try{localStorage.setItem(storage,JSON.stringify(entries));text("storage","已保存在此浏览器")}
+ catch{text("storage","本地存储不可用，请导出备份")}
+}
+try{entries=JSON.parse(localStorage.getItem(storage)||"{}");text("storage","仅本机保存，可导出备份")}
+catch{text("storage","本地读取失败，请导出备份")}
+function matches(room){
+ const query=$("search").value.toUpperCase();
+ if(!(room.id+" "+room.key).toUpperCase().includes(query))return false;
+ const ds=Object.entries(room.directions);
+ switch($("filter").value){
+ case "todo":return ds.some(([p])=>!stored(key(room,p)));
+ case "risk":return ds.some(([,t])=>risky(t));
+ case "miss":return ds.some(([,t])=>miss(t));
+ case "conflict":return ds.some(([,t])=>t.conflict);
+ case "env":return room.nonstandard;
+ case "repeat":return ds.some(([,t])=>Object.keys(t.repeat).length);
+ default:return true;
+ }
+}
+function first(room){
+ return Object.keys(room.directions).find(p=>{
+  const t=room.directions[p];
+  return $("filter").value==="miss"?miss(t):$("filter").value==="risk"?risky(t):$("filter").value==="conflict"?t.conflict:!stored(key(room,p))
+ })||"AB";
+}
+function list(scroll=false){
+ const n=all.filter(stored).length,bar=document.querySelector("progress");
+ bar.max=all.length;bar.value=n;text("count",n+" / "+all.length);
+ visible=D.cases.filter(matches);
+ $("rooms").replaceChildren();$("jump").replaceChildren();
+ text("found",visible.length+" 间 · 右侧为已判方向数");
+ if(!visible.includes(c))$("jump").add(new Option("当前 "+roomName(c),c.id));
+ for(const r of visible){
+   const b=button("",()=>select(r,first(r)),r===c?"current":"");
+   const ds=Object.keys(r.directions);
+   b.innerHTML="<small>"+r.id+"</small><span>"+roomName(r)+"</span><small class=push>"+ds.filter(p=>stored(key(r,p))).length+"/"+ds.length+"</small>";
+   $("rooms").append(b);
+   $("jump").add(new Option(r.id+" "+roomName(r),r.id));
+ }
+ $("jump").value=c.id;
+ if(scroll)$("rooms").querySelector(".current")?.scrollIntoView({block:"nearest"});
+ $("skip").disabled=n===all.length;
+}
+function select(room,p){
+ const changed=c!==room||!$("map").src;
+ c=room;pair=p;
+ if(changed){
+   text("name",roomName(c));
+   text("meta",(c.key.startsWith("white/")?"原版":"倾盆大雨")+" · "+c.width+" × "+c.height+" 格 · "+c.pipes.length+" 条内管");
+   $("warning").hidden=!c.nonstandard;
+   $("map").src="data:image/png;base64,"+c.png;
+   $("ports").replaceChildren();
+   for(const a of c.ports){
+     const item=document.createElement("span");
+     item.innerHTML="<strong>"+a.id+"</strong>　"+a.target.split("/").at(-1)+"　<small>槽 "+a.slot+" · ("+a.tile.join(", ")+")</small>";
+     $("ports").append(item)
+   }
+   fit();
+ }
+ list(true);refresh()
+}
+function refresh(){
+ const rec=entries[current()]||{}, ports=pair.split("").map(letter=>c.ports.find(p=>p.id===letter));
+ text("source",pair[0]);text("dest",pair[1]);
+ text("route",ports.map(a=>a.target.split("/").at(-1)).join(" → "));
+ text("position",Object.keys(c.directions).indexOf(pair)+1+" / "+Object.keys(c.directions).length);
+ nav.replaceChildren();
+ for(const [p,t] of Object.entries(c.directions)){
+    const b=button(p[0]+"→"+p[1],()=>select(c,p));
+    b.classList.toggle("on",p===pair);b.classList.toggle("done",stored(key(c,p)));
+    b.classList.toggle("flag",shown&&t.conflict);nav.append(b)
+ }
+ $("choose").replaceChildren();
+ for(const [v,title] of Object.entries(labels)){
+    const b=button(title,()=>{record(v);refresh()},rec.vote===v?"on":"");
+    b.setAttribute("aria-pressed",rec.vote===v);
+    $("choose").append(b)
+ }
+ $("note").value=rec.note||"";
+ $("undo").disabled=!rec.vote&&!rec.note;
+ for(let i=0;i<2;i++){
+    const marker=$(i?"end":"start"),pt=ports[i].label;
+    marker.style.left=pt[0]+"px";marker.style.top=pt[1]+"px"
+ }
+ const t=c.directions[pair],area=$("evidence");
+ area.hidden=!shown;$("reveal").setAttribute("aria-expanded",shown);
+ text("reveal",shown?"隐藏全部模型意见":"查看模型意见");
+ area.replaceChildren();
+ if(shown){
+    const add=(name,s)=>{let r=document.createElement("p"),b=document.createElement("b");b.textContent=name;r.append(b,document.createTextNode(s));area.append(r)};
+    add(miss(t)?"一致可达，但格网隔离":t.conflict?"通行判断有分歧":"通行判断一致",c.group+"。橙框标出有分歧的方向。理由由正反两向共用。");
+    if(t.ref)add(t.ref==="sealed"?"封闭地形隔离证据":t.ref==="split"?"格网隔离提示":"独立读图初判 · 可能可达",
+       separated(t)?"按静态格网和房内管道，两端不连通。仅适用于已绘地形。":t.ref);
+    for(const [m,[v,reason]] of Object.entries(t.votes)){
+      const repeat=t.repeat[m];
+      add(D.models[m]+"　"+labels[v],reason+(repeat?"。复判为「"+labels[repeat[0]]+"」 · "+repeat[1]:""))
+    }
+ }
+}
+function record(v){
+ const note=$("note").value;
+ if(note||v)entries[current()]={vote:v||"",note};else delete entries[current()];
+ persist();list();$("undo").disabled=!note&&!v;
+}
+$("note").oninput=()=>record(entries[current()]?.vote);
+$("undo").onclick=()=>{$("note").value="";record("");refresh()};
+$("reveal").onclick=()=>{shown=!shown;refresh()};
+$("flip").onclick=()=>select(c,pair[1]+pair[0]);
+function step(delta,todo=false){
+ const i=all.indexOf(current());
+ for(let n=1;n<=all.length;n++){
+    const k=all[(i+delta*n+all.length)%all.length];
+    const [id,p]=k.split("-"),r=D.cases[Number(id)-1];
+    if(todo?stored(k):!visible.includes(r))continue;
+    if(todo&&!visible.includes(r)){ $("filter").value=$("filter2").value="all";$("search").value="" }
+    select(r,p);return
+ }
+}
+$("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);$("skip").onclick=()=>step(1,true);
+$("filter2").innerHTML=$("filter").innerHTML;
+$("filter2").onchange=()=>{$("filter").value=$("filter2").value;$("search").value="";$("filter").onchange()};
+$("filter").onchange=()=>{$("filter2").value=$("filter").value;list();if(visible.length)select(visible[0],first(visible[0]))};
+$("jump").onchange=()=>{const r=D.cases[Number($("jump").value)-1];select(r,first(r))};
+$("search").oninput=()=>list();
+const frame=$("frame");
+function render(){
+ const [w,h]=c.image.size,fw=frame.clientWidth,fh=frame.clientHeight;
+ x=w*scale<=fw?(fw-w*scale)/2:Math.max(fw-w*scale,Math.min(0,x));
+ y=h*scale<=fh?(fh-h*scale)/2:Math.max(fh-h*scale,Math.min(0,y));
+ $("sheet").style.transform="translate("+x+"px,"+y+"px) scale("+scale+")"
+}
+function fit(){
+ const [w,h]=c.image.size; zoom=1;scale=Math.min(frame.clientWidth/w,frame.clientHeight/h);render()
+}
+function resize(k,u=frame.clientWidth/2,v=frame.clientHeight/2){
+ const z=Math.max(1,Math.min(12,zoom*k)),a=z/zoom;
+ x=u-(u-x)*a;y=v-(v-y)*a;scale*=a;zoom=z;render()
+}
+new ResizeObserver(fit).observe(frame);
+$("fit").onclick=fit;$("more").onclick=()=>resize(1.5);$("less").onclick=()=>resize(1/1.5);
+frame.onwheel=e=>{e.preventDefault();const b=frame.getBoundingClientRect();resize(e.deltaY<0?1.25:.8,e.clientX-b.left,e.clientY-b.top)};
+let drag=null;
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);drag=[e.clientX-x,e.clientY-y]};
+frame.onpointermove=e=>{if(drag){x=e.clientX-drag[0];y=e.clientY-drag[1];render()}};
+frame.onlostpointercapture=()=>drag=null;
+$("save").onclick=()=>{
+ const data={version:1,revision:D.revision,snapshot:D.snapshot,profile:D.profile,entries};
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+ a.download="SlugGPS-review-"+new Date().toISOString().slice(0,10)+".json";
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+};
+$("load").onclick=()=>$("file").click();
+$("file").onchange=async()=>{
+ try{
+  const file=$("file").files[0];if(!file)return;
+  const obj=JSON.parse(await file.text());
+  if(obj.version!==1||obj.revision!==D.revision||!obj.entries||typeof obj.entries!=="object"||Array.isArray(obj.entries))
+    throw Error("请使用本批复审页导出的 JSON");
+  for(const [k,r] of Object.entries(obj.entries)){
+    if(!all.includes(k)||typeof r?.note!=="string"||typeof r.vote!=="string"||!["",...Object.keys(labels)].includes(r.vote))throw Error("无效的复审条目");
+  }
+  const n=Object.keys(obj.entries).filter(k=>entries[k]&&(entries[k].vote!==obj.entries[k].vote||entries[k].note!==obj.entries[k].note)).length;
+  if(n&&!confirm("将替换 "+n+" 条冲突的本地记录，继续导入吗？"))return;
+  Object.assign(entries,obj.entries);persist();list();refresh();
+ }catch(e){alert("导入失败 · "+e.message)}
+ finally{$("file").value=""}
+};
+$("report").onclick=()=>{
+ const band=v=>"EMH".includes(v)?"P":v;
+ const reviewed=D.cases.flatMap(r=>Object.entries(r.directions).map(([p,t])=>[entries[key(r,p)]?.vote,t]));
+ const judged=reviewed.filter(([v])=>v&&v!=="U");
+ const paired=Object.keys(D.models).map(m=>{
+    const count=cond=>judged.filter(([v,t])=>cond(band(v),band(t.votes[m][0]))).length;
+    const fields=[m,count((a,b)=>a===b),count((a,b)=>a==="X"&&b==="P"),count((a,b)=>a==="P"&&b==="X"),count((a,b)=>b==="U")];
+    return "<tr>"+fields.map(k=>"<td>"+k+"</td>").join("")+"</tr>";
+ }).join("");
+ const s=D.counts,rows=Object.entries(D.metrics).map(([m,r])=>{
+ const fields=[m,r.P||0,r.X||0,r.U||0,(r.split_P||0)+(r.sealed_P||0),r.repeat?r.stable_status+"/"+r.repeat:"—"];
+ return "<tr>"+fields.map(k=>"<td>"+k+"</td>").join("")+"</tr>";
+ }).join("");
+ $("summary").innerHTML="<p>60 间房，共 "+s.total+" 个方向。将简单、普通、困难合并为可达后，三组对 "+s.same_status+" 个方向判断一致，其中 "+s.unanimous_pass+" 个一致可达。含难度在内完全一致的有 "+s.same_grade+" 个。</p>"+
+ "<table><tr><th>模型</th><th>可达</th><th>不通</th><th>存疑</th><th>隔离仍放行</th><th>复判一致</th></tr>"+rows+"</table>"+
+ "<p>首轮三组均未选「有条件」。隔离检查共 "+(s.sealed+s.split)+" 个方向，含 "+s.sealed+" 个有封闭地形证据的方向，其余只检查图内格网与已知内管。有 "+s.shared_miss+" 个方向三组均判可达，但格网显示隔离。复判由新会话抽查七间房，按通行状态比较。</p>"+
+ "<h2>与你的复审对照</h2><p>已纳入 "+judged.length+" 项，跳过未判和你选的「不确定」。放行指你判不通但模型判可达，拦截则相反。存疑指模型未能判断。</p>"+
+ "<table><tr><th>模型</th><th>状态一致</th><th>放行</th><th>拦截</th><th>存疑</th></tr>"+paired+"</table>"+
+ "<p>这是定向抽样，模型意见和独立读图都未经实机验证。筛选「模型放行隔离通路」可定位疑点。复审记录留在浏览器，换设备或移动页面前请先导出。</p>";
+ text("rules",D.prompt.slice(D.prompt.indexOf("每行输入")));
+ document.querySelector("dialog").showModal();
+};
+$("close").onclick=()=>document.querySelector("dialog").close();
+document.addEventListener("keydown",e=>{
+ if(e.target.matches("input,textarea,select")||document.querySelector("dialog").open||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==="ArrowRight")step(1);if(e.key==="ArrowLeft")step(-1)
+});
+const initial=D.cases.find(r=>r.id===location.hash.slice(1)||roomName(r)===location.hash.slice(1))||D.cases[0];
+select(initial,first(initial));
+</script>
+</html>
