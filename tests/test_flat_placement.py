@@ -1,9 +1,35 @@
 import unittest
+from itertools import combinations
 
+from server.app.flat_guides import GUIDES, apply_guide
+from server.app.flat_placement import touches
 from server.app.maps import flat_layout
 
 
 class FlatPlacementTests(unittest.TestCase):
+    def test_wiki_guides_are_disjoint_and_preserve_atlas_coordinates(self):
+        for (code, downpour), guide in GUIDES.items():
+            with self.subTest(region=code, downpour=downpour):
+                rooms = {k: dict(x=10, y=20, width=w, height=h) for k, (_, _, w, h) in guide.items()}
+                view = apply_guide(code, "downpour-white" if downpour else "white", rooms)
+                height, width = view[1]
+                boxes = {}
+                for k, room in rooms.items():
+                    self.assertEqual((room["x"], room["y"]), (10, 20))
+                    y, x = room["flat"]
+                    boxes[k] = (x, y, x + room["width"], y + room["height"])
+                    self.assertTrue(0 <= x and 0 <= y and boxes[k][2] <= width and boxes[k][3] <= height)
+                for a, b in combinations(boxes, 2):
+                    self.assertFalse(touches(boxes[a], boxes[b], 6), (a, b))
+
+    def test_unrecognized_map_stays_on_automatic_layout(self):
+        guide = GUIDES["SU", False]
+        rooms = {k: dict(width=w, height=h) for k, (_, _, w, h) in guide.items()}
+        self.assertIsNone(apply_guide("SU", "downpour-white", rooms))
+        rooms["SU_A22"]["height"] += 1
+        self.assertIsNone(apply_guide("SU", "white", rooms))
+        self.assertFalse(any("flat" in room for room in rooms.values()))
+
     def test_competing_shelters_and_stable_anchor(self):
         specs = {
             "GATE": ((0, 0), "gate", 15, 15),

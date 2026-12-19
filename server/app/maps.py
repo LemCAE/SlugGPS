@@ -10,14 +10,16 @@ from PIL import Image
 
 from tools.discovery import ASSETS
 from .campaigns import BASE, DLC, WATCHER, SLUGCATS, canonical_campaign, map_choice, region_groups
+from .flat_guides import apply_guide
 from .flat_placement import improve_flat_placement
+from .room_geometry import read_room_tiles
 from .route_search import shortest_path
 from .watcher import WatcherArchive
 REGION_LABELS = {
     "SU": "郊区", "HI": "工业区", "DS": "排水系统", "CC": "烟囱天篷",
     "GW": "垃圾堆", "SI": "空中群岛", "SH": "阴影城堡", "SL": "海岸线",
     "LF": "农场阵列", "UW": "外部", "SB": "地下", "SS": "五块卵石",
-    "OE": "外缘", "LC": "大都会", "MS": "垃圾荒海", "RM": "消融巨构",
+    "OE": "外缘", "LC": "大都会", "MS": "沉没巨构", "RM": "消融巨构",
     "LM": "仰望皓月", "DM": "仰望皓月", "CL": "静寂构造", "UG": "地下管道",
     "VS": "管道堆场", "HR": "地平线",
 }
@@ -28,6 +30,38 @@ LEGACY_CAMPAIGNS = {"0": "white", "1": "yellow", "2": "red", "3": "night"}
 
 def read(path):
     return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def room_path(game, map_id, room, suffixes):
+    if not game:
+        return None
+    assets = game / ASSETS
+    variant = "watcher" if map_id == "watcher" else "moreslugcats" if map_id.startswith("downpour-") else None
+    roots = (assets / "mergedmods", assets / "mods" / variant, assets) if variant else (assets,)
+    key = room.lower()
+    folders = [f"world/{key.split('_')[0]}-rooms", "world/gates", "world/gates/gate_shelters",
+               "world/gate shelters", "levels"]
+    # Campaign-specific settings take priority over unqualified settings across all sources.
+    return next((path for suffix in suffixes for folder in folders for root in roots
+                 if (path := root / folder / f"{key}{suffix}.txt").is_file()), None)
+
+
+def room_exit_tile(game, map_id, room, links, target):
+    """Resolve a missing atlas connection only for an unambiguous native exit."""
+    if links.count(target) != 1:
+        return None
+    path = room_path(game, map_id, room["id"], ("",))
+    if not path:
+        return None
+    try:
+        width, height, _, _, _, entrances = read_room_tiles(path)
+    except (OSError, ValueError):
+        return None
+    if (width, height) != (room["width"], room["height"]):
+        return None
+    slot = links.index(target)
+    tiles = [tile for kind, tile, _, _, index in entrances if kind == "exit" and index == slot]
+    return (*tiles[0], None) if len(tiles) == 1 else None
 
 
 def campaign_matches(selector, campaign):
@@ -85,9 +119,22 @@ def parse_world_lines(lines, campaign):
                 hidden.add(parts[2].upper())
             if enabled and len(parts) == 4 and action not in {"HIDEROOM", "EXCLUSIVEROOM"}:
                 overrides.append(tuple(part.upper() for part in parts[1:]))
+    # Numeric selectors count DISCONNECTED slots from one in the original list.
+    # Multiple overrides can target different slots of the same room.
+    disconnected = {
+        source: [i for i, target in enumerate(rooms[source][0]) if target == "DISCONNECTED"]
+        for source, old, _ in overrides if old.isdecimal() and source in rooms
+    }
     for source, old, new in overrides:
-        if source in rooms and old in rooms[source][0]:
-            exits = rooms[source][0]
+        if source not in rooms:
+            continue
+        exits = rooms[source][0]
+        if old.isdecimal():
+            slots = disconnected[source]
+            number = int(old)
+            if 1 <= number <= len(slots):
+                exits[slots[number - 1]] = new
+        elif old in exits:
             exits[exits.index(old)] = new
     return {key: value for key, value in rooms.items() if key not in hidden and exclusive.get(key, True)}
 
@@ -340,11 +387,23 @@ class InstalledMapProvider:
                 continue
             rooms[name] = {"id": name, "x": x, "y": y, "width": w, "height": h, "layer": depth,
                            "poi": game_rooms[name][1]}
+        # Downpour lists two variants in the very same atlas rectangle. Keep
+        # the connected one when the other has all its exits explicitly sealed.
+        if code == "SU" and map_id.startswith("downpour-") and {"SU_B14", "SU_B14SAINT"} <= rooms.keys():
+            active, unused = ("SU_B14SAINT", "SU_B14") if map_id == "downpour-saint" else ("SU_B14", "SU_B14SAINT")
+            if (all(rooms[active][k] == rooms[unused][k] for k in ("x", "y", "layer", "width", "height"))
+                    and any(target in rooms for target in game_rooms[active][0])
+                    and set(game_rooms[unused][0]) == {"DISCONNECTED"}
+                    and not any(unused in links for links, _ in game_rooms.values())):
+                del rooms[unused]
         connections = {}
 
         def endpoint(source, target):
             tile = endpoint_tiles.get((source, target))
             room = rooms[source]
+            if tile is None and source != target and source in game_rooms[target][0]:
+                tile = room_exit_tile(self.game, map_id, room, game_rooms[source][0], target)
+                endpoint_tiles[source, target] = tile
             if tile and 0 <= tile[0] < room["width"] and 0 <= tile[1] < room["height"]:
                 return position(room, tile[0] * 20 + 10, tile[1] * 20 + 10), tile[2]
             return None, None
@@ -365,12 +424,14 @@ class InstalledMapProvider:
             connections[source] = edges
         url = f"/api/maps/{map_id}/regions/{code}/layers"
         revision = atlas.stat().st_mtime_ns
-        flat_bounds = cached_layout(self.cache, rooms, dev_origins, connections)
+        flat_bounds = apply_guide(code, map_id, rooms)
+        if flat_bounds is None:
+            flat_bounds = cached_layout(self.cache, rooms, dev_origins, connections)
         return {
             "id": code, "map_id": map_id, "english": english, "name": REGION_LABELS.get(code, english),
             "bounds": [[0, 0], [height, width]], "rooms": rooms, "connections": connections,
             "layers": [{"id": i, "image": f"{url}/{i}.png?rev={revision}"} for i in range(3)],
-            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev=3-{revision}-{layout_file.stat().st_mtime_ns}"}
+            "flat": {"bounds": flat_bounds, "image": f"{url}/flat.svg?rev=4-{revision}-{layout_file.stat().st_mtime_ns}"}
             if flat_bounds else None,
             "source": "installed_game", "version": self.version,
         }

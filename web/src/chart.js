@@ -1,3 +1,5 @@
+import {flatLinks} from "./flat-links.js";
+
 const mediaMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const midpoint = (room) => [room.y + room.height / 2, room.x + room.width / 2];
 export const roomBounds = (room) => [[room.y, room.x], [room.y + room.height, room.x + room.width]];
@@ -107,6 +109,7 @@ export class Chart {
     for (const group of [this.paths, this.rooms, this.poi, this.navigation, this.endpoint]) group.clearLayers();
     this.region = null;
     this.data = null;
+    this.flatPaths = null;
     this.activeRoom = null;
     this.focusedRoom = null;
     clearTimeout(this.clickTimer);
@@ -127,6 +130,7 @@ export class Chart {
       const rooms = Object.fromEntries(Object.values(region.rooms).map(room =>
         [room.id, {...room, y: room.flat[0], x: room.flat[1]}]));
       this.data = {...region, rooms, bounds: region.flat.bounds, layers: [{id: "flat", image: region.flat.image}]};
+      this.flatPaths = flatLinks(rooms, region.connections, (id, p) => this.point(id, p));
     }
     if (restore) {
       this.focusedRoom = Object.hasOwn(this.data.rooms, restore.focus) ? restore.focus : null;
@@ -148,6 +152,9 @@ export class Chart {
     const start = this.point(source, edge.exit);
     const end = this.point(edge.target, edge.arrival);
     if (!start || !end) return [start, end].filter(Boolean);
+    const path = this.flatPaths?.get(source + "/" + edge.target);
+    if (path && path[0][0] === start[0] && path[0][1] === start[1]
+        && path.at(-1)[0] === end[0] && path.at(-1)[1] === end[1]) return path;
     return connectionCurve(start, end, edge.direction, edge.arrival_direction);
   }
 
@@ -210,7 +217,8 @@ export class Chart {
     this.shelterMarkers.clear();
     this.painted = new Set(interactive.map((room) => room.id));
     this.images.forEach((entry) => this.toggleImage(entry, layer, visibleRooms));
-    const connectionStyle = {color: ink("--muted"), opacity: 0.42, weight: 1, dashArray: "3 5", interactive: false};
+    const connectionStyle = {color: ink("--muted"), opacity: this.projected ? 0.68 : 0.42, weight: 1,
+      dashArray: this.projected ? "2 3" : "3 5", interactive: false};
     if (showConnections && !visibleRooms && (layer === "all" || layer === "flat" || +layer === 0) && preview_links?.length) {
       L.polyline(preview_links, connectionStyle).addTo(this.paths);
     }
