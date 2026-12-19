@@ -26,3 +26,35 @@ pwsh -NoProfile -File tests/mod_wire.ps1
 - PowerShell 构建用本机 SDK 和 HookGen 程序集。目标为 .NET Standard 2.0，对应本机 Unity 2020.3 随附的 netstandard.dll。Remix 安装副本是 ZIP 中的 `sluggps`，文件从 `runtime/dist/sluggps` 安装。重新构建后应再运行安装脚本更新副本。
 - BepInEx 配置文件为 `BepInEx/config/slug.gps.cfg`。可改 `Frequency`（1–30 Hz）与 `Port`，服务端 UDP 端口须一致。Rain Meadow 默认只发已确认的本地角色数据。得到同意后可通过 `ShareMeadowPeers` 使用本机已可见的同伴位置；不含账号、昵称或远程控制。
 - 游戏版本更新后重新构建，并检查 Hook 签名、地图尺寸与出口标定。见 [坐标](COORDINATES.md)。
+
+## 独立包构建
+
+开发者先用 Windows x64 Python 3.14 在项目虚拟环境安装 requirements.txt，运行 `scripts/build_mod.ps1`，将 [官方嵌入式运行时](https://www.python.org/ftp/python/3.14.5/python-3.14.5-embed-amd64.zip) 放进 runtime，再运行 `python -m tools.build_portable`。构建脚本校验运行时 SHA-256，结果位于 runtime/dist。
+
+独立包以 `mod/package/modinfo.json` 中的版本命名，输出到 `runtime/dist/`；是否公开发布与本地构建是两件事。安装方式见 [安装与连接](INSTALLATION.md)。
+
+## Android 客户端构建
+
+在 Windows 使用 JDK 21、SDK Platform 35、Build Tools 36.0.0，配置 JAVA_HOME 和 ANDROID_HOME 后执行 `python android/build.py`。首次构建下载 ZXing Core 3.5.3，APK 输出到 runtime/dist。runtime/android/debug.jks 为本机测试签名，请保留以便覆盖升级，不用于正式发布。
+
+## 界面热更新
+
+网页连接期间每 30 秒检查版本。开发时在 `runtime/config.json` 加入 `"watch_ui": true` 并重启服务，检查间隔缩短为 2 秒。样式表就地替换，网页脚本、HTML 或服务实例变化时刷新页面。浏览器沿用已保存的地图视角、图层、跟随设置及本标签页的导航目的地。刷新会退出浏览器全屏。
+
+## 热替换寻路服务
+
+正常启动的服务在独立进程执行两种寻路。更新寻路实现后，在项目根目录执行 `'{}' | Set-Content runtime/route-reload.json -Encoding utf8` 请求重新加载。也可以写入 `{"snapshot":"runtime/navigation-builder/phase0","database":"runtime/navigation-builder/p7/full.sqlite"}` 指定现有数据，省略字段沿用启动参数。配置文件保留时，下次启动也会尝试加载。请使用新路径替换数据，不要原地改写运行中的数据库。
+
+新进程完成导入和数据初始化后接手新请求，旧请求继续完成。初始化失败保留现有进程。可从 `/api/versions` 查看 planner 是否变化。HTTP 和进程之间的请求结构变更仍需重启服务，网页默认使用原有寻路算法。
+
+实验性路线接口见 [ROUTE_PLANNER.md](ROUTE_PLANNER.md)，离线数据与复现见 [NAVIGATION_RUN.md](NAVIGATION_RUN.md)。
+
+## 地图缓存预热
+
+离线地图首次浏览时生成本地缓存。从仓库根目录运行 `python -m tools.map_cache --prewarm SU HI DS` 可提前处理常用区域。
+
+## 文档维护
+
+- README 保持为当前项目总览；用户操作写入 [地图使用指南](USER_GUIDE.md)，安装与连接写入 [安装指南](INSTALLATION.md)，构建与调试写入本文件。
+- 架构、协议、坐标和导航模型分别维护于对应规范。测试证据、阶段性指标与已知阻塞写入 [开发进度](PROGRESS.md) 或专项验收、复现文档。
+- 本地证据文件位于 Git 忽略的 `runtime/`，引用时明确为本地路径，不假设 GitHub 可访问。
