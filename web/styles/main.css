@@ -35,7 +35,7 @@ html, body { margin: 0; min-height: 100%; }
 body { display: grid; grid-template-rows: 64px minmax(0, 1fr) 32px; height: 100dvh; overflow: hidden; }
 button, input, select { font: inherit; color: inherit; }
 button, select, input[type="search"], input[type="password"] { border: 1px solid var(--edge); background: var(--surface); }
-button, select { min-height: 44px; cursor: pointer; border-radius: 5px; }
+button, select { min-height: 44px; cursor: pointer; border-radius: 9px; }
 button:hover { border-color: var(--muted); background: var(--edge); }
 :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; margin: 0; }
@@ -43,10 +43,6 @@ input::placeholder { color: var(--muted); }
 h1, h2, p, dl, dd { margin: 0; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--edge); z-index: 2; }
 .brand, .connection { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.brand strong { color: var(--green); font: 700 25px/1 var(--mono); letter-spacing: -.075em; }
-.brand-mark { width: 22px; height: 22px; border: 1px solid var(--green); position: relative; border-radius: 50%; display: grid; place-items: center; flex: none; }
-.brand-mark::before { content: ""; width: 10px; height: 10px; border: 1px solid var(--green); transform: rotate(45deg); }
-.brand-mark::after { content: ""; position: absolute; width: 28px; height: 1px; background: var(--green); opacity: .7; }
 .connection { gap: 8px; font-size: 13px; white-space: nowrap; }
 #connection, .source { display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; border: 1px solid var(--edge); border-radius: 4px; color: var(--muted); }
 #connection i, .legend .dot { border-radius: 50%; width: 7px; height: 7px; background: currentColor; }
@@ -87,7 +83,7 @@ input[type="search"] { width: 100%; padding: 0 10px 0 32px; min-height: 44px; bo
 :root[data-theme="light"] .leaflet-image-layer { filter: brightness(1.23) saturate(.78); }
 .map-head { position: absolute; top: 24px; left: 24px; z-index: 520; display: flex;
   align-items: center; gap: 8px; max-width: calc(100% - 94px); pointer-events: none; }
-.place { background: var(--ground); border-left: 3px solid var(--green); padding: 9px 15px 9px 13px; min-width: 0; }
+.place { min-width: 0; }
 .place-name { display: flex; align-items: center; gap: 12px; }
 #region-name, #region-en { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #region-code { color: var(--green); font: 700 14px var(--mono); border: 1px solid var(--edge); padding: 4px 7px; border-radius: 3px; }
@@ -95,13 +91,13 @@ h1 { font-weight: 700; font-size: clamp(20px, 2.2vw, 31px); line-height: 1.25; }
 .place p { color: var(--muted); margin-top: 3px; font-size: 12px; }
 .map-hud { position: relative; display: flex; flex: 0 0 auto; gap: 4px; max-width: 100%; }
 .map-hud details { min-width: 0; pointer-events: auto; }
-.map-hud summary { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 9px; list-style: none;
+.map-hud > details > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 9px; list-style: none;
   border: 1px solid var(--edge); border-radius: 4px; background: var(--ground); cursor: pointer; font-size: 12px; white-space: nowrap; }
-.map-hud summary::-webkit-details-marker { display: none; }
-.map-hud summary:hover, .map-hud details[open] summary { border-color: var(--green); color: var(--green); }
-.map-hud summary::after { content: ""; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1px 1px 0;
+.map-hud > details > summary::-webkit-details-marker { display: none; }
+.map-hud > details > summary:hover, .map-hud > details[open] > summary { border-color: var(--green); color: var(--green); }
+.map-hud > details > summary::after { content: ""; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1px 1px 0;
   transform: rotate(45deg); margin: 0 0 3px 3px; flex: none; }
-.map-hud details[open] summary::after { transform: rotate(225deg); margin-bottom: 0; }
+.map-hud > details[open] > summary::after { transform: rotate(225deg); margin-bottom: 0; }
 #hud-room, #hud-destination { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #hud-room { max-width: 130px; color: var(--green); }
 #hud-destination { max-width: 90px; color: var(--amber); }

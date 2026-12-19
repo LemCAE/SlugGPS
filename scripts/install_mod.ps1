@@ -33,7 +33,8 @@ try {
         Copy-Item -LiteralPath $inputFile -Destination (Join-Path $target $file) -Force
         $hashes[$file] = (Get-FileHash -LiteralPath $inputFile).Hash
     }
-    $hashes | ConvertTo-Json | Set-Content -LiteralPath $stamp -Encoding Ascii
+    $hashes["project"] = $Project
+    $hashes | ConvertTo-Json | Set-Content -LiteralPath $stamp -Encoding utf8
 }
 catch {
     foreach ($entry in $previous.GetEnumerator()) {

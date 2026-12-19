@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Utility
 $Project = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $Project
 

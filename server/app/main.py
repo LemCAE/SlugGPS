@@ -2,6 +2,8 @@ import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from hashlib import sha256
+from uuid import uuid4
 import hmac
 import ipaddress
 import json
@@ -24,7 +26,9 @@ import uvicorn
 from tools.discovery import locate_game
 from .details import InstalledDetails, SAFE_SYMBOL, preview_den
 from .live import Receiver, Sessions
-from .maps import InstalledMapProvider, find_region_route, map_choice
+from .maps import InstalledMapProvider, map_choice
+from .route_worker import Engine, LegacyRoute, ExperimentalRoute, RouteWorker
+from concurrent.futures.process import BrokenProcessPool
 from .route_planner import CostWeights, Goal, Location, Options, RoomId
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +43,8 @@ class Settings:
     token: str | None = None
     stale: float = 1.5
     disconnect: float = 6.0
+    prewarm: bool = False
+    watch_ui: bool = False
 
 
 def same_origin(headers, scheme):
@@ -62,6 +68,53 @@ def equal_token(expected, supplied):
 def create_app(provider, settings=Settings(), *, route_planner=None):
     sessions = Sessions(settings.stale, settings.disconnect)
     details = InstalledDetails(provider)
+    worker = route_planner if isinstance(route_planner, RouteWorker) else None
+    engine = worker or Engine(provider, details, route_planner)
+
+    def plan(request):
+        try:
+            return engine.plan(request)
+        except (BrokenProcessPool, TimeoutError) as error:
+            raise HTTPException(503, "route_worker_unavailable") from error
+
+    lag = {"latest_ms": 0, "peak_ms": 0}
+
+    async def monitor():
+        loop = asyncio.get_running_loop()
+        while True:
+            target = loop.time() + 0.25
+            await asyncio.sleep(0.25)
+            lag["latest_ms"] = max(0, round((loop.time() - target) * 1000))
+            lag["peak_ms"] = max(lag.values())
+
+    async def prewarm():
+        previous = None
+        while True:
+            await asyncio.sleep(1)
+            received = sessions.active_received()
+            if not received or sessions.state()["connection"] != "live":
+                continue
+            packet = received.packet
+            if not packet.region or packet.status != "playing":
+                continue
+            map_id, code = map_choice(packet.campaign, packet.map_variant), packet.region.upper()
+            if previous == (map_id, code):
+                continue
+            previous = map_id, code
+            try:
+                region = await asyncio.to_thread(provider.region, map_id, code)
+                if not region or not region.get("flat"):
+                    continue
+                neighbors = {part for room in region["rooms"] if room.startswith("GATE_")
+                             for part in room.split("_")[1:] if part != code and provider.files(map_id, part)}
+                for target in [code, *sorted(neighbors)]:
+                    await asyncio.sleep(1)
+                    latest = sessions.active_received()
+                    if not latest or latest.packet.region != packet.region or latest.packet.campaign != packet.campaign:
+                        break
+                    await asyncio.to_thread(details.flat_image, map_id, target, "light-walls")
+            except (OSError, ValueError, KeyError):
+                LOG.exception("Map prewarm failed for %s/%s", map_id, code)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -70,13 +123,22 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         )
         app.state.udp_port = transport.get_extra_info("sockname")[1]
         LOG.info("SlugGPS UDP listening on 127.0.0.1:%s", app.state.udp_port)
+        watchers = [asyncio.create_task(monitor())]
+        if worker:
+            watchers.append(asyncio.create_task(worker.watch(ROOT / "runtime/route-reload.json")))
+        if settings.prewarm:
+            watchers.append(asyncio.create_task(prewarm()))
         try:
             yield
         finally:
             transport.close()
+            for watcher in watchers:
+                watcher.cancel()
+            await asyncio.gather(*watchers, return_exceptions=True)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.sessions = sessions
+    app.state.clients = 0
 
     @app.middleware("http")
     async def verify_http(request: Request, call_next):
@@ -87,7 +149,17 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
             if not equal_token(settings.token, auth):
                 return JSONResponse({"detail": "token_required"}, status_code=401,
                                     headers={"Cache-Control": "no-store"})
+        loop = asyncio.get_running_loop()
+        start = loop.time()
         response = await call_next(request)
+        if request.url.path.startswith("/api/maps"):
+            elapsed = (loop.time() - start) * 1000
+            response.headers["Server-Timing"] = f"app;dur={elapsed:.1f}"
+            if elapsed >= 500:
+                LOG.warning("Slow map response %s %.0f ms", request.url.path, elapsed)
+        # Revalidate the UI together, without invalidating cached map images.
+        if request.url.path in ("/", "/web/index.html") or request.url.path.startswith(("/web/styles/", "/web/src/")):
+            response.headers["Cache-Control"] = "no-cache"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
@@ -126,6 +198,24 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         state["creatures_state"] = creatures_state
         return state
 
+    instance = uuid4().hex
+
+    def revision(paths):
+        digest = sha256()
+        for path in sorted(paths):
+            stat = path.stat()
+            digest.update(f"{path.name}:{stat.st_mtime_ns}:{stat.st_size}".encode())
+        return digest.hexdigest()[:16]
+
+    @app.get("/api/versions")
+    def versions():
+        web = ROOT / "web"
+        return JSONResponse({"instance": instance, "watch": settings.watch_ui,
+                             "script": revision([web / "index.html", *(web / "src").rglob("*.js")]),
+                             "style": revision((web / "styles").rglob("*.css")),
+                             "planner": getattr(route_planner, "revision", instance)},
+                            headers={"Cache-Control": "no-store"})
+
     @app.get("/api/health")
     async def health():
         received = sessions.active_received()
@@ -133,6 +223,7 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         session_id = received.packet.session_id if received else None
         return {"ok": True, "udp_bind": "127.0.0.1", "udp_port": app.state.udp_port, "map_version": provider.version,
                 "map_count": sum(item["region_count"] > 0 for item in provider.maps()),
+                "event_loop": lag.copy(), "flat_cache": {**details.cached_flat.cache_info()._asdict(), "disk_hits": details.disk_hits},
                 "accepted": sessions.accepted, "rejected": sessions.rejected,
                 "ignored": sessions.ignored, "connection": sessions.state()["connection"],
                 "creatures": sessions.creatures.diagnostics(source, session_id)}
@@ -248,7 +339,7 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         if svg is None:
             raise HTTPException(404, "unknown_layer")
         return Response(svg, media_type="image/svg+xml",
-                        headers={"Cache-Control": "private, max-age=3600", "X-SlugGPS-Wall-Palette": palette})
+                        headers={"Cache-Control": "private, no-cache", "X-SlugGPS-Wall-Palette": palette})
 
     @app.get("/api/route")
     def route(map_id: str, region: str, start: str, target: str, target_region: str | None = None,
@@ -282,9 +373,11 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
                                   missing_metrics_cost, estimated_cost, unknown_cost)
             options = Options(allow_unknown, frozenset(condition), throwables, weights)
             try:
-                return route_planner.plan(origin, Goal(destination, target == "@shelter"), options)
+                return plan(ExperimentalRoute(origin, Goal(destination, target == "@shelter"), options))
             except ValueError as error:
                 code = str(error)
+                if code == "experimental_route_snapshot_not_configured":
+                    raise HTTPException(503, code) from error
                 if code in ("unknown_room", "unknown_portal_slot"):
                     raise HTTPException(404, code) from error
                 if code in ("invalid_route_position", "cross_campaign_route", "invalid_route_cost"):
@@ -302,8 +395,8 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
             raise HTTPException(409, "community_preview_no_route")
         try:
             start_tile = (start_tile_x, start_tile_y) if start_tile_x is not None and start_tile_y is not None else None
-            return find_region_route(provider, map_id, start_region, start.upper(), target_region,
-                                     target if target == "@shelter" else target.upper(), details=details, start_tile=start_tile)
+            return plan(LegacyRoute(map_id, start_region, start.upper(), target_region,
+                                    target if target == "@shelter" else target.upper(), start_tile))
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -320,6 +413,7 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
             while (await ws.receive())["type"] != "websocket.disconnect":
                 pass
 
+        app.state.clients += 1
         reader = asyncio.create_task(read_disconnect())
         previous = previous_transition = None
         next_frame = 0.0
@@ -351,13 +445,14 @@ def create_app(provider, settings=Settings(), *, route_planner=None):
         except (WebSocketDisconnect, OSError, asyncio.TimeoutError):
             pass
         finally:
+            app.state.clients -= 1
             reader.cancel()
             with suppress(asyncio.CancelledError, WebSocketDisconnect):
                 await reader
 
     @app.get("/", include_in_schema=False)
     async def index():
-        return FileResponse(ROOT / "web/index.html")
+        return FileResponse(ROOT / "web/index.html", headers={"X-SlugGPS": f"1/{settings.udp_port}"})
 
     app.mount("/web", StaticFiles(directory=ROOT / "web"), name="web")
     return app
@@ -383,6 +478,7 @@ def default_lan_ip():
 
 def main():
     parser = argparse.ArgumentParser(description="SlugGPS map service")
+    parser.add_argument("--managed", action="store_true")
     parser.add_argument("--config", type=Path, default=ROOT / "runtime/config.json")
     parser.add_argument("--game")
     parser.add_argument("--lan", nargs="?", const="auto")
@@ -395,11 +491,6 @@ def main():
     try:
         if args.route_database and not args.route_snapshot:
             raise ValueError("--route-database requires --route-snapshot")
-        route_planner = None
-        if args.route_snapshot:
-            from .route_data import load_planner
-
-            route_planner = load_planner(args.route_snapshot, args.route_database)
         config = json.loads(args.config.read_text(encoding="utf-8-sig")) if args.config.is_file() else {}
         game = locate_game(args.game or config.get("game_directory"))
         provider = InstalledMapProvider(game, ROOT / "runtime/map-cache")
@@ -421,6 +512,7 @@ def main():
     print(f"SlugGPS  http://{bind}:{port}", flush=True)
     if not any(profile["region_count"] for profile in provider.maps()):
         print("Rain World maps unavailable. Set game_directory in runtime/config.json.", flush=True)
+    route_planner = RouteWorker(provider, args.route_snapshot, args.route_database)
     simulator = None
     try:
         if args.demo:
@@ -428,11 +520,16 @@ def main():
             if game:
                 command.extend(["--game", str(game)])
             simulator = subprocess.Popen(command, cwd=ROOT)
-        uvicorn.run(create_app(provider, Settings(udp_port=udp_port, token=token), route_planner=route_planner),
-                    host=bind, port=port,
-                    ws_max_size=4096, ws_max_queue=4, timeout_graceful_shutdown=2,
-                    proxy_headers=False, access_log=False)
+        app = create_app(provider, Settings(udp_port=udp_port, token=token, prewarm=True, watch_ui=config.get("watch_ui") is True), route_planner=route_planner)
+        server = uvicorn.Server(uvicorn.Config(app, host=bind, port=port, ws_max_size=4096,
+                                ws_max_queue=4, timeout_graceful_shutdown=2, proxy_headers=False, access_log=False))
+        if args.managed:
+            from .managed import run
+            run(server, bind, port, udp_port)
+        else:
+            server.run()
     finally:
+        route_planner.close()
         if simulator and simulator.poll() is None:
             simulator.terminate()
             simulator.wait(timeout=5)

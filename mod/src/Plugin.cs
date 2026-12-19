@@ -6,12 +6,30 @@ using BepInEx;
 
 namespace SlugGPS
 {
-    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.2.2")]
+    [BepInPlugin("slug.gps", "SlugGPS Telemetry", "0.3.0")]
     public sealed class Plugin : BaseUnityPlugin
     {
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly Meadow meadow = new Meadow();
         private Sender sender;
+        private ServiceOptions service;
+        private int telemetryPort;
+
+        private void RegisterService(On.RainWorld.orig_OnModsInit orig, RainWorld game)
+        {
+            orig(game);
+            if (service != null) return;
+            try
+            {
+                service = new ServiceOptions(telemetryPort);
+                if (MachineConnector.SetRegisteredOI("slug.gps", service))
+                {
+                    MachineConnector.ReloadConfig(service);
+                    service.StartIfEnabled();
+                }
+            }
+            catch (Exception error) { Logger.LogError(error); }
+        }
         private CreatureTracker creatureTracker;
         private MovementRecorder movementRecorder;
         private Player sampledPlayer;
@@ -47,6 +65,8 @@ namespace SlugGPS
             creatureTracker = new CreatureTracker(creatureConfig);
             sampleInterval = 1d / frequency;
             sender = new Sender(port);
+            telemetryPort = port;
+            On.RainWorld.OnModsInit += RegisterService;
             movementRecorder = new MovementRecorder(Warn);
             On.Player.Update += AfterPlayerUpdate;
             On.Player.ThrowObject += AfterThrowObject;
@@ -56,6 +76,9 @@ namespace SlugGPS
 
         private void OnDisable()
         {
+            On.RainWorld.OnModsInit -= RegisterService;
+            service?.Shutdown();
+            service = null;
             On.RainWorld.Update -= AfterUpdate;
             On.Player.Update -= AfterPlayerUpdate;
             On.Player.ThrowObject -= AfterThrowObject;

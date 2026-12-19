@@ -1,12 +1,18 @@
 """Room detail adapter for the same installed assets used by the region atlas."""
 from collections import defaultdict
 from functools import lru_cache
+from hashlib import sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Lock
 import json
+from base64 import b64encode
+from io import BytesIO
+from PIL import Image
 import math
 import re
 
-from tools.discovery import ASSETS
-from .maps import LEGACY_CAMPAIGNS, campaign_lines, parse_world, position, read
+from .maps import LEGACY_CAMPAIGNS, campaign_lines, parse_world, position, read, room_path
 from .room_geometry import CARDINAL, load_room, movement_reach, navigation_topology
 
 SAFE_SYMBOL = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -232,6 +238,9 @@ def read_objects(settings, room, tags, symbols, campaign):
 class InstalledDetails:
     def __init__(self, provider):
         self.maps = provider
+        self.flat_locks = [Lock() for _ in range(32)]
+        self.cached_flat = lru_cache(maxsize=8)(self._load_flat)
+        self.disk_hits = 0
         self.symbol_root = provider.cache.parent / "map-symbols"
 
     @lru_cache(maxsize=1)
@@ -242,17 +251,7 @@ class InstalledDetails:
         return json.loads(read(manifest))
 
     def room_path(self, map_id, room, suffixes):
-        if not self.maps.game:
-            return None
-        assets = self.maps.game / ASSETS
-        variant = "watcher" if map_id == "watcher" else "moreslugcats" if map_id.startswith("downpour-") else None
-        roots = (assets / "mergedmods", assets / "mods" / variant, assets) if variant else (assets,)
-        key = room.lower()
-        folders = [f"world/{key.split('_')[0]}-rooms", "world/gates", "world/gates/gate_shelters",
-                   "world/gate shelters", "levels"]
-        # Campaign-specific settings take priority over unqualified settings across all sources.
-        return next((path for suffix in suffixes for folder in folders for root in roots
-                     if (path := root / folder / f"{key}{suffix}.txt").is_file()), None)
+        return room_path(self.maps.game, map_id, room, suffixes)
 
     @lru_cache(maxsize=192)
     def navigation_room(self, map_id, code, name):
@@ -321,11 +320,42 @@ class InstalledDetails:
         tags, spawns = world_details(world, campaign)
         return parse_world(world, campaign), tags, spawns
 
-    @lru_cache(maxsize=8)
     def flat_image(self, map_id, code, palette="light-walls"):
         region = self.maps.region(map_id, code)
         if not region or not region.get("flat"):
             return None
+        key = (map_id, code, palette)
+        with self.flat_locks[hash(key) % len(self.flat_locks)]:
+            return self.cached_flat(*key)
+
+    def _load_flat(self, map_id, code, palette):
+        region = self.maps.region(map_id, code)
+        # Geometry depends on actual room files, including mod overrides.
+        inputs = []
+        for name, room in region["rooms"].items():
+            path = self.room_path(map_id, name, ("",))
+            stat = path.stat() if path else None
+            inputs.append((name, room["flat"], room["width"], room["height"],
+                           str(path), stat and (stat.st_size, stat.st_mtime_ns)))
+        key = json.dumps(["flat-v2", region["flat"], palette, inputs])
+        output = self.maps.cache / (sha256(key.encode()).hexdigest() + ".svg")
+        if output.is_file():
+            svg = output.read_text(encoding="utf8")
+            if svg.startswith("<svg ") and svg.endswith("</svg>"):
+                self.disk_hits += 1
+                return svg
+        svg = self._render_flat(map_id, code, palette, region)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=output.parent, delete=False) as file:
+            temporary = Path(file.name)
+        try:
+            temporary.write_text(svg, encoding="utf8")
+            temporary.replace(output)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return svg
+
+    def _render_flat(self, map_id, code, palette, region):
         height, width = region["flat"]["bounds"][1]
         walls, air = ("#233833", "#53706b") if palette == "dark-walls" else ("#53706b", "#233833")
         parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">']
@@ -342,6 +372,18 @@ class InstalledDetails:
                 for key, fill in (("background", "#2c4540"), ("walls", walls)):
                     if geometry[key]:
                         parts.append(f'<path fill="{fill}" d="{geometry[key]}"/>')
+            elif detail.get("reason") == "atlas_size_mismatch":
+                # Use the atlas rectangle only for display. No inferred tile coordinates.
+                layer = self.maps.layer_image(map_id, code, room["layer"], palette)
+                with Image.open(layer) as atlas:
+                    left, bottom = room["x"], atlas.height - room["y"]
+                    crop = atlas.crop((left, bottom - h, left + w, bottom))
+                buffer = BytesIO()
+                crop.save(buffer, "PNG")
+                encoded = b64encode(buffer.getvalue()).decode("ascii")
+                parts.append(f'<rect width="{w}" height="{h}" fill="{air}"/>')
+                parts.append(f'<image width="{w}" height="{h}" style="image-rendering:pixelated" '
+                             f'href="data:image/png;base64,{encoded}"/>')
             else:
                 parts.append(f'<rect width="{w}" height="{h}" fill="#233833" stroke="#66827a" '
                              'stroke-width="0.5" stroke-dasharray="2 2"/>')

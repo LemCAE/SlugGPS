@@ -7,7 +7,8 @@ from jsonschema import Draft202012Validator
 from PIL import Image
 
 from server.app.live import Sessions
-from server.app.maps import InstalledMapProvider, find_region_route, find_route, map_choice, parse_world, position
+from server.app.maps import (InstalledMapProvider, find_region_route, find_route, map_choice,
+                             parse_world, parse_world_lines, position)
 from server.app.protocol import Player, decode
 from tools.discovery import locate_game
 from tools.simulator import snapshot
@@ -179,6 +180,24 @@ class MapTests(unittest.TestCase):
         self.assertEqual(parse_world(world, "spear")["A"][0], ["C"])
         self.assertNotIn("C", parse_world(world, "white"))
 
+    def test_numbered_campaign_links_count_original_disconnected_slots(self):
+        lines = [
+            "CONDITIONAL LINKS",
+            "Saint : MS_MEM06 : 1 : MS_ARTERY12",
+            "Saint : MS_ARTERY12 : 1 : MS_MEM06",
+            "Saint : MS_ARTERY12 : 2 : OTHER",
+            "Saint : MS_ARTERY12 : 0 : INVALID",
+            "Saint : MS_ARTERY12 : 3 : INVALID",
+            "END CONDITIONAL LINKS", "ROOMS",
+            "MS_MEM06 : DISCONNECTED, MS_MEM05",
+            "MS_ARTERY12 : MS_CAPI04, DISCONNECTED, DISCONNECTED",
+            "END ROOMS",
+        ]
+        saint = parse_world_lines(lines, "saint")
+        self.assertEqual(saint["MS_MEM06"][0], ["MS_ARTERY12", "MS_MEM05"])
+        self.assertEqual(saint["MS_ARTERY12"][0], ["MS_CAPI04", "MS_MEM06", "OTHER"])
+        self.assertEqual(parse_world_lines(lines, "white")["MS_MEM06"][0], ["DISCONNECTED", "MS_MEM05"])
+
     def test_atlas_cropping_and_cache(self):
         cache_file = self.provider.layer_image("white", "SU", 0)
         with Image.open(cache_file) as image:
@@ -213,6 +232,46 @@ class MapTests(unittest.TestCase):
 
 
 class InstalledCalibration(unittest.TestCase):
+    def test_saint_room_variants_and_missing_atlas_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            provider = InstalledMapProvider(locate_game(), Path(directory))
+            if provider.version != "v1.11.8" or not provider.files("downpour-saint", "SU"):
+                self.skipTest("Requires Downpour v1.11.8")
+            survivor = provider.region("downpour-white", "SU")
+            saint = provider.region("downpour-saint", "SU")
+            self.assertNotIn("SU_B14SAINT", survivor["rooms"])
+            self.assertNotIn("SU_B14", saint["rooms"])
+            self.assertEqual(survivor["rooms"]["SU_B14"]["flat"], saint["rooms"]["SU_B14SAINT"]["flat"])
+            for code, src, dst, x, y in (
+                ("SU", "SU_B14SAINT", "SU_C01", 3, 14),
+                ("SU", "SU_B14SAINT", "GATE_SU_DS", 98, 14),
+                ("SL", "SL_C06SAINT", "SL_A06", 2, 15),
+            ):
+                region = provider.region("downpour-saint", code)
+                edge = next(e for e in region["connections"][src] if e["target"] == dst)
+                self.assertEqual(edge["exit"], position(region["rooms"][src], x * 20 + 10, y * 20 + 10))
+                self.assertIsNotNone(edge["arrival"])
+
+    def test_saint_artery_connections_and_exit_tiles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            provider = InstalledMapProvider(locate_game(), Path(directory))
+            campaign = "downpour-saint"
+            if provider.version != "v1.11.8" or not provider.files(campaign, "MS"):
+                self.skipTest("Requires Downpour v1.11.8")
+            region = provider.region(campaign, "MS")
+            self.assertEqual(region["name"], "沉没巨构")
+            path = ["MS_MEM06", "MS_ARTERY12", "MS_CAPI04", "MS_BITTERACCESS"]
+            for rooms in (path, path[::-1]):
+                route = find_route(region, rooms[0], rooms[-1])
+                self.assertEqual(route["rooms"], rooms)
+            tiles = [(26, 39), (58, 5), (233, 28), (62, 3), (138, 19), (7, 5)]
+            for i, (src, dst) in enumerate(zip(path, path[1:])):
+                edge = next(e for e in region["connections"][src] if e["target"] == dst)
+                self.assertFalse(edge["one_way"])
+                for j, (room, end) in enumerate(((src, "exit"), (dst, "arrival"))):
+                    x, y = tiles[2 * i + j]
+                    self.assertEqual(edge[end], position(region["rooms"][room], 20 * x + 10, 20 * y + 10))
+
     def test_three_real_rooms_using_native_dimensions_and_exit_pixels(self):
         game = locate_game()
         if game is None:

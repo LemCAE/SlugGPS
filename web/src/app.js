@@ -100,6 +100,13 @@ for (const [id, initial, onChange] of [["refresh-rate", "10", connect], ["wall-p
   });
 }
 
+// Inspect recent loads from a connected tablet with window.slugGPSLoads.
+const loads = window.slugGPSLoads = [];
+function recordLoad(path, started, stages) {
+  loads.push({path: String(path), total: Math.round(performance.now() - started), ...stages});
+  if (loads.length > 80) loads.shift();
+}
+
 async function fetchLocal(path, signal) {
   const headers = token ? {Authorization: "Bearer " + token} : {};
   const response = await fetch(path, {headers, signal});
@@ -118,7 +125,16 @@ async function fetchLocal(path, signal) {
   return response;
 }
 
-const getJson = async (path, signal) => (await fetchLocal(path, signal)).json();
+async function getJson(path, signal) {
+  const start = performance.now();
+  const response = await fetchLocal(path, signal);
+  const headers = performance.now();
+  const data = await response.json();
+  if (path.startsWith("/api/maps")) recordLoad(path, start, {
+    wait: Math.round(headers - start), server: response.headers.get("Server-Timing")
+  });
+  return data;
+}
 const detailLayer = new DetailLayer(chart, getJson, jumpTo, targetAllowed);
 const liveCreatureLayer = new LiveCreatureLayer(chart);
 
@@ -200,9 +216,35 @@ function options(select, list, label, group) {
   select.disabled = !list.length;
 }
 
-function showMessage(message) {
+const regionLists = new Map();
+async function mapRead(signal, read) {
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal.aborted) cancel();
+    signal.addEventListener("abort", cancel);
+    const timer = setTimeout(cancel, 12000);
+    try {
+      return await read(controller.signal);
+    } catch (error) {
+      if (signal.aborted || attempt || (error.status && error.status < 500)) throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+}
+
+function showMessage(message, retry) {
   setText("map-message", message);
   $("map-message").hidden = !message;
+  if (retry) {
+    const button = document.createElement("button");
+    button.textContent = "重新加载";
+    button.style.pointerEvents = "auto";
+    button.onclick = retry;
+    $("map-message").append(button);
+  }
 }
 
 function setFollow(value, center = false) {
@@ -243,7 +285,7 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
     if (focusRoom) mapRequest.focus = focusRoom;
     return;
   }
-  if (selection.map === mapId && selection.region === code && chart.data && chart.layout === layout) {
+  if (selection.map === mapId && selection.region === code && chart.data?.id === code && chart.data.map_id === mapId && chart.layout === layout) {
     if (focusRoom) {
       chart.fitRoom(focusRoom.room, focusRoom.point);
       draw(true);
@@ -276,8 +318,11 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
       options($("region"), [], () => "");
       return;
     }
-    regions = await getJson(`/api/maps/${mapId}/regions`, signal);
+    const list = regionLists.get(mapId) ?? await mapRead(signal,
+      s => getJson("/api/maps/" + mapId + "/regions", s));
     if (signal.aborted) return;
+    regionLists.set(mapId, list);
+    regions = list;
     options($("region"), regions, (item) => `${item.id}  ${item.name}`, (item) => regionRoles[item.role]);
     if (!code) code = regions.find((item) => item.role === "story")?.id ?? regions[0]?.id;
     selection.region = code;
@@ -292,7 +337,7 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
         : `区域 ${code ?? "—"} 暂无地图资源`);
       return;
     }
-    const data = await getJson(`/api/maps/${mapId}/regions/${code}`, signal);
+    const data = await mapRead(signal, s => getJson("/api/maps/" + mapId + "/regions/" + code, s));
     if (signal.aborted) return;
     $("map-source").hidden = data.source !== "community_preview";
     const remembered = !keepZoom && !request.focus ? savedViews[viewKey(data.map_id, data.id, layout)] : null;
@@ -309,14 +354,17 @@ async function loadRegion(mapId, code, preserveZoom = false, focusRoom = null) {
       }
       followRoom();
     }
+    const renderStart = performance.now();
     draw(true);
+    requestAnimationFrame(() => requestAnimationFrame(() =>
+      recordLoad(code + "/overlay-frame", renderStart, {})));
     await loadTerrain();
     if (signal.aborted) return;
     if (request.focus && chart.focusedRoom !== request.focus.room) chart.fitRoom(request.focus.room, request.focus.point);
   } catch (error) {
     if (!signal.aborted) {
-      chart.clear();
-      showMessage(error.status === 401 ? "需要访问令牌" : "无法读取地图，请检查游戏安装和服务日志。");
+      showMessage(error.status === 401 ? "需要访问令牌" : "无法读取地图，请检查服务连接。",
+        () => loadRegion(mapId, code, preserveZoom, request.focus));
     }
   } finally {
     if (mapRequest === request) mapRequest = null;
@@ -340,40 +388,44 @@ async function loadTerrain() {
     const path = new URL(layer.image, location.origin);
     path.searchParams.set("palette", palette);
     path.searchParams.set("palette_rev", "1");
-    const response = await fetchLocal(path, signal);
-    let blob;
-    if (palette === "dark-walls" && response.headers.get("X-SlugGPS-Wall-Palette") !== palette) {
-      await response.body?.cancel();
-      blob = await darkWalls(await (await fetchLocal(layer.image, signal)).blob());
-    } else {
-      blob = await response.blob();
-    }
+    const start = performance.now();
+    const {headers, server, blob} = await mapRead(signal, async child => {
+      const response = await fetchLocal(path, child);
+      const headers = performance.now();
+      const server = response.headers.get("Server-Timing");
+      if (palette === "dark-walls" && response.headers.get("X-SlugGPS-Wall-Palette") !== palette) {
+        await response.body?.cancel();
+        return {headers, server, blob: await darkWalls(await (await fetchLocal(layer.image, child)).blob())};
+      }
+      return {headers, server, blob: await response.blob()};
+    });
+    const downloaded = performance.now();
     const url = URL.createObjectURL(blob);
     try {
       const decoded = new Image();
       decoded.src = url;
       await decoded.decode();
-      return {layer: layer.id, url};
+      recordLoad(path.pathname, start, {wait: Math.round(headers - start),
+        server, download: Math.round(downloaded - headers),
+        decode: Math.round(performance.now() - downloaded), bytes: blob.size});
+      if (signal.aborted || data !== chart.data) return URL.revokeObjectURL(url);
+      const old = chart.images.find(entry => entry.layer === layer.id);
+      if (old) {
+        old.image.remove();
+        URL.revokeObjectURL(old.url);
+        chart.images.splice(chart.images.indexOf(old), 1);
+      }
+      const image = chart.addImage(layer.id, url);
+      chart.toggleImage({layer: layer.id, image}, $("layer").value, $("spoilers").checked ? roomLog() : null);
     } catch (error) {
       URL.revokeObjectURL(url);
       throw error;
     }
   }));
-  const images = results.filter(result => result.status === "fulfilled").map(result => result.value);
   if (terrainRequest === controller) terrainRequest = null;
-  if (signal.aborted || data !== chart.data) {
-    images.forEach(({url}) => URL.revokeObjectURL(url));
-    return;
-  }
-  if (images.length) {
-    chart.clearImages();
-    const visibleRooms = $("spoilers").checked ? roomLog() : null;
-    for (const {layer, url} of images) {
-      const image = chart.addImage(layer, url);
-      chart.toggleImage({layer, image}, $("layer").value, visibleRooms);
-    }
-  }
-  showMessage(images.length < results.length ? "部分地图图层不可用。" : "");
+  if (signal.aborted || data !== chart.data) return;
+  if (results.some(result => result.status === "rejected")) showMessage("部分地图图层不可用。", loadTerrain);
+  else showMessage("");
 }
 
 function updatePaletteControl(data) {
@@ -512,10 +564,13 @@ function updateStatus() {
   setText("cycle", packet?.cycle ?? "—");
   const seconds = Math.floor(packet?.rain_remaining_seconds ?? 0);
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  setText("rain", packet?.rain_state === "precycle" ? "周期前降雨" : packet?.rain_state === "rain" ? "降雨中" :
-    packet?.rain_remaining_seconds != null ? clock : "—");
-  setText("hud-rain", $("rain").textContent);
-  $("hud-rain").hidden = $("rain").textContent === "—";
+  const rain = packet?.rain_state === "precycle" ? "周期前降雨" : packet?.rain_state === "rain" ? "降雨中" :
+    packet?.rain_remaining_seconds != null ? clock : "—";
+  setText("rain", rain);
+  setText("top-rain", rain);
+  $("weather").hidden = rain === "—";
+  setText("hud-rain", rain);
+  $("hud-rain").hidden = rain === "—";
   setText("food", player?.food == null ? "—" : `${player.food} / ${player.food_required ?? "—"}` +
     (player.food_max == null ? "" : `（上限 ${player.food_max}）`));
   setText("karma", packet?.karma == null ? "—" : `${packet.karma + 1} / ${packet.karma_cap == null ? "—" : packet.karma_cap + 1}`);
@@ -583,6 +638,43 @@ function preserveStoryPosition(state) {
   packet.players = [{id, region, is_local: true, room: mapping.room, mapping: {...mapping, precision: "held"}}];
 }
 
+let revisions, versionTimer, checking = false;
+async function checkVersions() {
+  if (checking || transport !== "connected") return;
+  checking = true;
+  try {
+    const next = await getJson("/api/versions", AbortSignal.timeout(5000));
+    if (revisions && (revisions.script !== next.script || revisions.instance !== next.instance)) {
+      save("mapViews", savedViews);
+      location.reload();
+      return;
+    }
+    if (revisions && revisions.style !== next.style) {
+      await Promise.all([...document.querySelectorAll('link[href^="/web/styles/"]')].map(old =>
+        new Promise((resolve, reject) => {
+          const replacement = old.cloneNode();
+          const path = new URL(old.href);
+          path.searchParams.set("rev", next.style);
+          replacement.href = path.href;
+          replacement.onload = () => { old.remove(); resolve(); };
+          replacement.onerror = () => { replacement.remove(); reject(new Error("CSS reload failed")); };
+          old.after(replacement);
+        })));
+    }
+    if (revisions && revisions.planner !== next.planner && destination) {
+      lastRouteKey = "";
+      refreshRoute();
+    }
+    revisions = next;
+  } catch (error) {
+    if (transport === "connected") console.warn("版本检测失败", error);
+  } finally {
+    checking = false;
+    clearTimeout(versionTimer);
+    if (transport === "connected") versionTimer = setTimeout(checkVersions, revisions?.watch ? 2000 : 30000);
+  }
+}
+
 function connect() {
   clearTimeout(reconnectTimer);
   if (websocket) {
@@ -598,6 +690,9 @@ function connect() {
   socket.onopen = () => {
     retryDelay = 400;
     transport = "connected";
+    lastRouteKey = "";
+    regionLists.clear();
+    checkVersions();
     updateStatus();
   };
   socket.onmessage = ({data}) => {
@@ -669,19 +764,39 @@ function renderRouteSteps() {
   }
   for (const {region, room} of route.steps) {
     const row = document.createElement("li");
-    row.textContent = `${region} / ${room}`;
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.textContent = `${region} / ${room}`;
+    preview.title = "在地图上查看房间，暂停跟随";
+    preview.addEventListener("click", () => {
+      setFollow(false);
+      $("hud-navigate").open = false;
+      closeSidebar(false);
+      loadRegion(route.map, region, true, room);
+      $("map").focus();
+    });
     const conditions = route.cautions?.find(entry => entry.region === region && entry.room === room)?.conditions ?? [];
     if (conditions.length) {
       const note = document.createElement("span");
       note.textContent = conditions.map(condition => routeCautions[condition]).filter(Boolean).join(" · ");
-      row.append(note);
+      preview.append(note);
     }
+    row.append(preview);
     list.append(row);
   }
 }
 
 function routeMessage(text, guideMessage) {
-  setText("route-note", text);
+  const note = $("route-note");
+  if (Array.isArray(text)) {
+    note.replaceChildren(...text.map(line => {
+      const span = document.createElement("span");
+      span.textContent = line;
+      return span;
+    }));
+  } else {
+    setText("route-note", text);
+  }
   updateGuide(guideMessage);
   renderRouteSteps();
 }
@@ -802,8 +917,11 @@ async function refreshRoute() {
       if (result.cautions?.some(entry => entry.conditions.includes("unverified"))) cautions.push("部分房内通路缺少数据");
       const advisory = cautions.length ? cautions.join("；") + "。" : "通行条件请在游戏内确认。";
       const location = hibernating ? "雨眠中，按最后确认的位置规划。" : "";
-      routeMessage("地图估计 · " + location + (next ? `前往 ${goal.room} · ${result.total_steps} 次换房。下一站 ${next}${hint}。${crossing}${advisory}`
-        : crossing ? crossing + advisory : `已在目标房间 ${start}。`));
+      routeMessage(next ? [
+        location ? "地图估计 · " + location : "地图估计",
+        `前往 ${goal.room} · ${result.total_steps} 次换房`,
+        `下一站 ${next}${hint}。${crossing}${advisory}`,
+      ] : "地图估计 · " + location + (crossing ? crossing + advisory : `已在目标房间 ${start}。`));
     }
     if (chart.data?.id === region && chart.data.map_id === mapId) chart.renderRoute(route);
   } catch (error) {
@@ -849,7 +967,9 @@ async function search() {
       if (browseTarget) setText("plan-room", `设为目的地 · ${browseTarget.id}`);
       $("search").value = "";
       list.hidden = true;
+      list.replaceChildren();
       loadRegion(selection.map, result.region, true, result.room);
+      (browseTarget ? $("plan-room") : $("search")).focus();
     });
     list.append(button);
   }
@@ -937,8 +1057,7 @@ function renderSidebar() {
   document.body.dataset.panel = activePanel;
   setText("drawer-title", panelNames[activePanel] || "地图面板");
   for (const [id, trigger] of panelButtons) {
-    const hud = $("hud-" + id);
-    trigger.setAttribute("aria-expanded", String(hud.hidden ? !hidden && (activePanel === id || activePanel === "all") : hud.open));
+    trigger.setAttribute("aria-expanded", String(panelIsOpen(id)));
   }
   document.body.dataset.sidebar = hidden ? "hidden" : "shown";
   $("toggle-sidebar").setAttribute("aria-expanded", String(!hidden));
@@ -981,6 +1100,11 @@ $("layer-panel").addEventListener("toggle", () => {
     if (!sidebarCollapsed) closeSidebar(false);
   }
 });
+function panelIsOpen(id) {
+  const hud = $("hud-" + id);
+  return hud.hidden ? !sidebarCollapsed && (activePanel === id || activePanel === "all") : hud.open;
+}
+
 function closeSidebar(restoreFocus = true) {
   sidebarCollapsed = true;
   renderSidebar();
@@ -1012,6 +1136,22 @@ for (const [id, trigger] of panelButtons) {
   });
 }
 $("close-sidebar").addEventListener("click", () => closeSidebar());
+
+// Only the drawer header owns the gesture, so long routes still scroll normally.
+const drawerHead = document.querySelector(".drawer-head");
+let swipeStart = null;
+drawerHead.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.target.closest("button") ||
+      !matchMedia("(max-width: 650px) and (orientation: portrait)").matches) return;
+  swipeStart = event.clientY;
+  drawerHead.setPointerCapture(event.pointerId);
+});
+drawerHead.addEventListener("pointerup", event => {
+  if (drawerHead.hasPointerCapture(event.pointerId) && swipeStart !== null && event.clientY - swipeStart >= 48) {
+    closeSidebar();
+  }
+});
+drawerHead.addEventListener("lostpointercapture", () => { swipeStart = null; });
 $("view-tools").addEventListener("toggle", () => {
   if (!$("view-tools").open) return;
   $("layer-panel").open = false;
@@ -1045,7 +1185,15 @@ $("immersive").addEventListener("click", () => {
   if (!enabled) $("view-tools").querySelector("summary").focus();
 });
 document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || $("token-dialog").open) return;
+  if ($("token-dialog").open || event.isComposing) return;
+  if (event.key === "/" && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      !event.target.closest("input, select, textarea, [contenteditable]") && document.body.dataset.immersive !== "true") {
+    event.preventDefault();
+    if (!panelIsOpen("browse")) $("open-browse").click();
+    $("search").select();
+    return;
+  }
+  if (event.key !== "Escape") return;
   if (document.body.dataset.immersive === "true") {
     immersive(false);
     $("view-tools").querySelector("summary").focus();
@@ -1063,6 +1211,11 @@ $("theme").addEventListener("click", () => {
   document.documentElement.dataset.theme = theme;
   save("theme", theme);
   draw(true);
+});
+document.addEventListener("fullscreenchange", () => {
+  const label = document.fullscreenElement ? "退出全屏" : "进入全屏";
+  $("full").title = label;
+  $("full").setAttribute("aria-label", label);
 });
 $("full").addEventListener("click", async () => {
   try {
@@ -1095,6 +1248,11 @@ $("layer").addEventListener("change", (event) => {
 $("spoilers").addEventListener("change", () => { lastRouteKey = ""; if (destination) refreshRoute(); });
 $("near-shelter").addEventListener("click", () => setDestination("@shelter"));
 $("quick-shelter").addEventListener("click", () => setDestination("@shelter"));
+$("guide-details").addEventListener("click", () => {
+  if (!panelIsOpen("navigate")) $("open-navigate").click();
+  else $("panel-navigate").scrollIntoView({block: "nearest"});
+  if (route) $("route-steps-panel").open = true;
+});
 $("guide-exit").addEventListener("click", async () => {
   if (!route) return;
   if (chart.data?.id !== route.region || chart.data?.map_id !== route.map) {
@@ -1112,6 +1270,15 @@ $("plan-room").addEventListener("click", () => {
 });
 $("clear-route").addEventListener("click", clearRoute);
 $("search").addEventListener("input", search);
+$("search-form").addEventListener("keydown", event => {
+  if (event.isComposing || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  const buttons = [...$("results").querySelectorAll("button")];
+  if (!buttons.length) return;
+  event.preventDefault();
+  const index = buttons.indexOf(event.target);
+  const next = event.key === "ArrowDown" ? index + 1 : index < 0 ? buttons.length - 1 : index - 1;
+  (buttons[next] ?? $("search")).focus();
+});
 $("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   $("results").querySelector("button")?.click();
